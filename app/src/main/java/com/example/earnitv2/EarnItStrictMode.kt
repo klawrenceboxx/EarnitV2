@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -219,6 +221,100 @@ internal fun EarnItStrictModeScreen(
                     onConfirmDeactivation = onConfirmDeactivation,
                     onKeepStrictModeActive = onKeepStrictModeActive
                 )
+        }
+        if (state.lifecycleState != StrictModeLifecycleState.Activating) {
+            StrictModeDailyBreakCard(strictModeProtecting = state.lifecycleState.isStrictModeProtecting())
+        }
+    }
+}
+
+@Composable
+private fun StrictModeDailyBreakCard(strictModeProtecting: Boolean) {
+    val context = LocalContext.current
+    val store = remember(context) { StrictModeDailyBreakStore.from(context.applicationContext) }
+    var status by remember { mutableStateOf(store.status()) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(status.activeUntilMillis) {
+        val endsAt = status.activeUntilMillis ?: return@LaunchedEffect
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            if (nowMillis >= endsAt) { status = store.status(); break }
+            delay(1_000L)
+        }
+    }
+    StrictModeCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Daily break", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Once a day, stop all blocking for 10 minutes. It turns back on by itself.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = status.enabled,
+                // Turning it on loosens Strict Mode, so it's only allowed while Strict Mode is off.
+                enabled = status.enabled || !strictModeProtecting,
+                onCheckedChange = { checked ->
+                    message = if (store.setEnabled(checked, strictModeProtecting)) null
+                    else "Turn Strict Mode off first to enable the daily break."
+                    status = store.status()
+                }
+            )
+        }
+        if (!status.enabled && strictModeProtecting) {
+            Text(
+                text = "Can only be turned on while Strict Mode is off.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (status.enabled && strictModeProtecting) {
+            val endsAt = status.activeUntilMillis
+            when {
+                endsAt != null -> {
+                    val remainingSeconds = ((endsAt - nowMillis).coerceAtLeast(0L) + 999L) / 1_000L
+                    Text(
+                        text = "Break active: %d:%02d left".format(remainingSeconds / 60, remainingSeconds % 60),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedButton(
+                        onClick = { store.end(); status = store.status() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("End break now") }
+                }
+                status.usedToday -> Text(
+                    text = "Used today. Resets at midnight.",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> {
+                    var confirmOpen by remember { mutableStateOf(false) }
+                    Button(onClick = { confirmOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Take 10-minute break")
+                    }
+                    if (confirmOpen) AlertDialog(
+                        onDismissRequest = { confirmOpen = false },
+                        title = { Text("Use today's break?") },
+                        text = { Text("All blocking stops for 10 minutes, then turns back on. You get one per day.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmOpen = false
+                                message = (store.start() as? DailyBreakStartResult.Rejected)?.message
+                                status = store.status()
+                                nowMillis = System.currentTimeMillis()
+                            }) { Text("Start break") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmOpen = false }) { Text("Not now") } }
+                    )
+                }
+            }
+        }
+        message?.let {
+            Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -67,6 +67,25 @@ class EarnItAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val dailyBreakStore by lazy { StrictModeDailyBreakStore.from(this) }
+
+    // When a daily break ends, re-check whatever is on screen so blocking resumes immediately.
+    private val dailyBreakEndRunnable = Runnable {
+        val rootPackage = rootInActiveWindow?.packageName?.toString() ?: return@Runnable
+        if (isEarnItPackage(rootPackage, packageName)) return@Runnable
+        val rules = EarnItRuleStore.getRules(this)
+        if (browserPageObserver.isSupportedBrowser(rootPackage)) handleBrowserForeground(rules, rootPackage)
+        else handleForegroundApp(rules, rootPackage)
+    }
+
+    /** True while a Strict Mode daily break is running; schedules the end-of-break recheck. */
+    private fun dailyBreakActive(): Boolean {
+        val endsAt = dailyBreakStore.status().activeUntilMillis ?: return false
+        handler.removeCallbacks(dailyBreakEndRunnable)
+        handler.postDelayed(dailyBreakEndRunnable, (endsAt - System.currentTimeMillis()).coerceAtLeast(0L) + 500L)
+        return true
+    }
+
     private val foregroundWindowRecheckRunnable: Runnable = object : Runnable {
         override fun run() {
             val rootPackage = rootInActiveWindow?.packageName?.toString()
@@ -273,6 +292,7 @@ class EarnItAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(dailyBreakEndRunnable)
         handler.removeCallbacks(foregroundWindowRecheckRunnable)
         handler.removeCallbacks(websiteRedirectRetryRunnable)
         pendingWebsiteBlock = null
@@ -387,6 +407,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         reason: RuleAccessEvaluator.DenialReason,
         ignoreDebounce: Boolean = false
     ) {
+        if (dailyBreakActive()) return
         if (!websiteRedirectGate.begin(rule.id, domain)) return
         val browserPackage = activeBrowserPackage ?: ChromeBrowserAdapter.CHROME_PACKAGE
         val root = rootInActiveWindow
@@ -463,6 +484,8 @@ class EarnItAccessibilityService : AccessibilityService() {
     }
 
     private fun startActiveBlockedUsage(rule: EarnItRuleStore.Rule, targetId: String, displayName: String, domain: String? = null) {
+        // Reward time isn't spent during a daily break.
+        if (dailyBreakActive()) { stopActiveBlockedUsage(); return }
         if (activeBlockedPackage == targetId && activeRule?.id == rule.id) return
 
         stopActiveBlockedUsage()
@@ -732,6 +755,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         ignoreDebounce: Boolean = false,
         blockedDomain: String? = null
     ) {
+        if (dailyBreakActive()) return
         if (!ignoreDebounce && !canLaunchBlockedActivity()) return
 
         lastBlockedLaunchAt = System.currentTimeMillis()
