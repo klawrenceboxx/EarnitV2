@@ -54,7 +54,11 @@ class ChargerTest {
         }
         val suspended = chargingStateFromBatteryValues(BatteryManager.BATTERY_PLUGGED_USB, BatteryManager.BATTERY_STATUS_NOT_CHARGING)
         assertTrue(suspended.isPlugged)
-        assertFalse(suspended.isActivelyCharging)
+        assertTrue(suspended.isActivelyCharging)
+        val full = chargingStateFromBatteryValues(BatteryManager.BATTERY_PLUGGED_AC, BatteryManager.BATTERY_STATUS_FULL)
+        assertTrue(full.isActivelyCharging)
+        val unpluggedDischarging = chargingStateFromBatteryValues(0, BatteryManager.BATTERY_STATUS_DISCHARGING)
+        assertFalse(unpluggedDischarging.isActivelyCharging)
     }
 
     @Test fun alreadyChargingIsReadyImmediatelyButDoesNotAuthorizePassively() {

@@ -57,6 +57,24 @@ class StrictModePinTest {
         assertEquals(RuleStrictModeLifecycle.Active, fixture.store.globalConfiguration()?.lifecycle)
     }
 
+    @Test fun switchingFromPinToChargerKeepsPinRequestAndAppliesAfterVerification() {
+        val fixture = fixture()
+        val plugged = ChargingState(isPlugged = true, isActivelyCharging = true, source = ChargingPowerSource.Ac)
+        val result = fixture.store.requestGlobalMethodChange(StrictModeProtectionMethod.Charger, null, plugged)
+
+        val action = (result as StrictModeMethodChangeResult.AuthorizationRequired).action
+        val pending = fixture.store.activePendingAction(GlobalStrictModeStore.GLOBAL_CONFIGURATION_ID)
+        assertEquals(action.id, pending?.id)
+        assertEquals(StrictModeProtectionMethod.Pin, pending?.authorizationMethod)
+        assertEquals(StrictModeAuthorizationStatus.AwaitingAuthorization, pending?.authorizationStatus)
+
+        assertTrue(fixture.store.verifyPin(action.id, "2468".toCharArray()) is PinVerificationResult.Verified)
+        assertTrue(fixture.store.validateGlobalForConfirmation(action.id) is PendingActionValidation.Valid)
+        fixture.store.replaceMethodAfterConfirmation(GlobalStrictModeStore.GLOBAL_CONFIGURATION_ID, StrictModeProtectionMethod.Charger, null, action.id)
+        assertEquals(StrictModeProtectionMethod.Charger, fixture.store.globalConfiguration()?.protectionMethod)
+        assertEquals(RuleStrictModeLifecycle.Active, fixture.store.globalConfiguration()?.lifecycle)
+    }
+
     private fun fixture(): Fixture {
         val clock = Clock()
         val pinStore = FakePinStore("2468")

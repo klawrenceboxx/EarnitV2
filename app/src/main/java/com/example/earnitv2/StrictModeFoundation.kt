@@ -679,7 +679,11 @@ internal class GlobalStrictModeStore(
                         deactivationAvailableAtMillis = safeAdd(now, wait) ?: return StrictModeMethodChangeResult.Rejected("Countdown needs attention."),
                         updatedAtMillis = now
                     ))
-                } else chargingState?.let { beginOrRestoreCharger(action.id, it) }
+                } else if (current.protectionMethod == StrictModeProtectionMethod.Charger) {
+                    // Only a Charger-authorized request gets a charger session. Calling this for a
+                    // PIN-authorized request invalidated it immediately (PIN -> Charger did nothing).
+                    chargingState?.let { beginOrRestoreCharger(action.id, it) }
+                }
                 StrictModeMethodChangeResult.AuthorizationRequired(action)
             }
         }
