@@ -79,7 +79,13 @@ internal fun chargingStateFromBatteryValues(plugged: Int, status: Int): Charging
     }
     return ChargingState(
         isPlugged = plugged != 0,
-        isActivelyCharging = plugged != 0 && status == BatteryManager.BATTERY_STATUS_CHARGING,
+        // Plugged in counts even when the phone pauses charging (battery full, or a
+        // "protect battery" / adaptive charging limit reports NOT_CHARGING or FULL).
+        isActivelyCharging = plugged != 0 && status in setOf(
+            BatteryManager.BATTERY_STATUS_CHARGING,
+            BatteryManager.BATTERY_STATUS_FULL,
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING
+        ),
         source = source
     )
 }
