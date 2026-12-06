@@ -1,0 +1,5 @@
+Orloj.xcodeproj/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
