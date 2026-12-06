@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orloj · Rules</title>
+  <link rel="icon" href="../../icons/icon-32.png" />
+  <link rel="stylesheet" href="orloj.css" />
+  <style>
+    body { padding: 40px 20px 80px; }
+    main { width: min(680px, 100%); margin: 0 auto; }
+    header img { width: 40px; height: 40px; }
+    .req-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; align-items: center; }
+    .window-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    dialog { background: var(--bg); color: var(--text); border: 1px solid var(--outline-strong); border-radius: 22px; padding: 22px; width: min(620px, 94vw); }
+    dialog::backdrop { background: rgba(0,0,0,.6); }
+    .option small { display: block; color: var(--muted); margin-top: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main class="stack">
+    <header class="row between">
+      <div class="row"><img src="../../icons/icon-128.png" alt="" /><div><h1>Orloj</h1><p class="muted small">Earn your screen time.</p></div></div>
+      <button class="btn" id="new">New rule</button>
+    </header>
+    <section id="welcome" class="card stack hidden">
+      <h2>Welcome to Orloj</h2>
+      <p class="muted">Distracting sites stay closed until you earn them. Make a rule: choose the sites to gate, then what unlocks them. Time only counts while a tab is in front and your window is focused.</p>
+    </section>
+    <section id="list" class="stack"></section>
+    <p class="muted small" id="footer"></p>
+  </main>
+
+  <dialog id="editor">
+    <form method="dialog" class="stack" id="form">
+      <h2 id="editor-title">New rule</h2>
+      <div class="segmented" id="types"></div>
+      <label class="field"><span>Name (optional)</span><input type="text" id="name" placeholder="e.g. Social media" maxlength="60" /></label>
+      <label class="field"><span>Sites to block</span><textarea id="blocked" placeholder="instagram.com, tiktok.com, youtube.com"></textarea></label>
+      <div class="chips" id="blocked-presets"></div>
+
+      <div id="earn-section" class="stack">
+        <label class="field"><span>Sites that earn time</span><textarea id="earn" placeholder="duolingo.com, notion.so, docs.google.com"></textarea></label>
+        <div class="chips" id="earn-presets"></div>
+        <div class="field"><span class="muted small" style="font-weight:600">Exchange rate: 10 min of focus earns…</span>
+          <div class="chips" id="ratios" style="margin-top:6px"></div></div>
+      </div>
+
+      <div id="complete-section" class="stack">
+        <div class="field"><span class="muted small" style="font-weight:600">Do these first each day</span></div>
+        <div id="reqs" class="stack"></div>
+        <button type="button" class="btn quiet small" id="add-req">Add a site</button>
+        <div class="row between"><div><h3>Daily commitment</h3><p class="muted small">Write what you'll get done before anything unlocks.</p></div>
+          <label class="switch"><input type="checkbox" id="commit" /><span></span></label></div>
+      </div>
+
+      <div class="field"><span class="muted small" style="font-weight:600">Days</span><div class="chips" id="days" style="margin-top:6px"></div></div>
+      <div class="row between"><h3>All day</h3><label class="switch"><input type="checkbox" id="allday" checked /><span></span></label></div>
+      <div class="window-row hidden" id="window">
+        <label class="field"><span>From</span><input type="time" id="start" value="09:00" /></label>
+        <label class="field"><span>Until</span><input type="time" id="end" value="17:00" /></label>
+      </div>
+
+      <p class="error hidden" id="error"></p>
+      <div class="row">
+        <button type="button" class="btn quiet grow" id="cancel">Cancel</button>
+        <button type="submit" class="btn grow" id="save">Save rule</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

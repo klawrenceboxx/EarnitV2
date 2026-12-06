@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Earn it first · Orloj</title>
+  <link rel="icon" href="../../icons/icon-32.png" />
+  <link rel="stylesheet" href="orloj.css" />
+  <style>
+    body { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; }
+    main { width: min(520px, 100%); }
+    .hero { text-align: center; }
+    .hero .clock { width: 72px; height: 72px; margin: 0 auto 18px; }
+    .countdown { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <main class="stack">
+    <div class="hero stack">
+      <img class="clock" src="../../icons/icon-128.png" alt="" />
+      <h1 id="title">Earn it first</h1>
+      <p class="muted" id="subtitle"></p>
+    </div>
+    <div id="content" class="stack"></div>
+    <div class="stack" id="actions"></div>
+  </main>
+  <script type="module" src="blocked.js"></script>
+</body>
+</html>
