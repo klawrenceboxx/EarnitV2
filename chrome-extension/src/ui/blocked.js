@@ -76,7 +76,11 @@ async function render() {
     }
   }
 
-  actions.append(pauseControl(rule));
+  if (info.strictProtecting) {
+    actions.append(h("p", { class: "small muted", style: "text-align:center" }, "Strict Mode is on, so pausing is off until it ends."));
+  } else {
+    actions.append(pauseControl(rule));
+  }
   actions.append(h("button", { class: "btn quiet block", onclick: closeTab }, "Close this tab"));
 }
 

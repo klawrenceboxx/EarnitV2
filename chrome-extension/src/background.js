@@ -13,11 +13,21 @@ import {
   minuteOfDay,
   isActiveAt,
 } from "./core/rules.js";
+import * as Strict from "./core/strict.js";
 
 const BLOCKED_PAGE = chrome.runtime.getURL("src/ui/blocked.html");
+const STRICT_PAGE = chrome.runtime.getURL("src/ui/strict.html");
 const MAX_TICK_SECONDS = 10; // never credit more than this for one heartbeat
 const IDLE_SECONDS = 180; // no input for 3 min = idle: stop earning (spending still counts)
-const DEFAULT_STATE = { rules: [], ledger: {}, pauses: {}, commitments: {}, blockedAttempts: {}, onboarded: false };
+const DEFAULT_STATE = {
+  rules: [],
+  ledger: {},
+  pauses: {},
+  commitments: {},
+  blockedAttempts: {},
+  onboarded: false,
+  strict: Strict.inactive(),
+};
 
 // ---------- Storage, serialised so concurrent ticks never overwrite each other ----------
 
@@ -33,7 +43,13 @@ function withState(fn) {
         pausesChanged = true;
       }
     }
+    const normalizedStrict = Strict.normalize(state.strict, now);
+    const strictChanged = JSON.stringify(normalizedStrict) !== JSON.stringify(state.strict);
+    state.strict = normalizedStrict;
     const { result, save } = (await fn(state)) || {};
+    if (strictChanged) {
+      await chrome.storage.local.set({ strict: state.strict });
+    }
     if (save || pausesChanged) {
       await chrome.storage.local.set(pick(state, save === true || !save ? Object.keys(DEFAULT_STATE) : save));
     }
@@ -80,6 +96,17 @@ function summarise(state, url, result) {
 
 async function redirectIfBlocked(tabId, url) {
   if (!url || url.startsWith(BLOCKED_PAGE)) return;
+  if (Strict.isGuardedBrowserPage(url)) {
+    const protecting = await withState((state) => ({ result: Strict.isProtecting(state.strict) }));
+    if (protecting) {
+      try {
+        await chrome.tabs.update(tabId, { url: STRICT_PAGE });
+      } catch {
+        /* tab closed */
+      }
+    }
+    return;
+  }
   const verdict = await withState((state) => {
     const r = evaluateUrl(state, url);
     if (r.allowed) return { result: null };
@@ -121,6 +148,11 @@ chrome.webNavigation.onHistoryStateUpdated.addListener(({ tabId, frameId, url })
   if (frameId === 0) redirectIfBlocked(tabId, url);
 });
 
+// chrome:// pages don't fire webNavigation events for extensions, so watch tab URLs too.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url && Strict.isGuardedBrowserPage(changeInfo.url)) redirectIfBlocked(tabId, changeInfo.url);
+});
+
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   try {
     const tab = await chrome.tabs.get(tabId);
@@ -133,7 +165,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 // When rules change, pauses end, or reward runs out elsewhere, re-check every open tab.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.rules || changes.pauses) recheckAllTabs();
+  if (changes.rules || changes.pauses || changes.strict) recheckAllTabs();
 });
 
 chrome.alarms.create("orloj-recheck", { periodInMinutes: 1 });
@@ -196,13 +228,14 @@ const handlers = {
           primaryRuleId: r.primaryDenial?.rule.id || null,
           rules,
           commitmentToday: state.commitments[dayKey] || null,
+          strictProtecting: Strict.isProtecting(state.strict),
         },
       };
     });
   },
 
   async getState() {
-    return withState((state) => {
+    return withState(async (state) => {
       const dayKey = todayKey();
       return {
         result: {
@@ -210,6 +243,9 @@ const handlers = {
           commitmentToday: state.commitments[dayKey] || null,
           blockedAttemptsToday: state.blockedAttempts[dayKey] || 0,
           onboarded: state.onboarded,
+          strict: state.strict,
+          strictProtecting: Strict.isProtecting(state.strict),
+          incognitoAllowed: await chrome.extension.isAllowedIncognitoAccess(),
         },
       };
     });
@@ -226,6 +262,9 @@ const handlers = {
         return { result: { ok: false, error: "Add at least one site and how long to spend on it." } };
       }
       const i = state.rules.findIndex((r) => r.id === clean.id);
+      if (i >= 0 && Strict.isRuleProtected(state.strict, state.rules[i], state.pauses)) {
+        return { result: { ok: false, error: LOCKED } };
+      }
       if (i >= 0) state.rules[i] = { ...clean, createdAtMillis: state.rules[i].createdAtMillis };
       else state.rules.push({ ...clean, lastActivatedAtMillis: Date.now() });
       state.onboarded = true;
@@ -235,6 +274,8 @@ const handlers = {
 
   async deleteRule({ id }) {
     return withState((state) => {
+      const rule = state.rules.find((r) => r.id === id);
+      if (Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
       state.rules = state.rules.filter((r) => r.id !== id);
       delete state.ledger[id];
       delete state.pauses[id];
@@ -246,6 +287,7 @@ const handlers = {
     return withState((state) => {
       const rule = state.rules.find((r) => r.id === id);
       if (!rule) return { result: { ok: false } };
+      if (!enabled && Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
       rule.enabled = Boolean(enabled);
       if (rule.enabled) rule.lastActivatedAtMillis = Date.now();
       return { result: { ok: true }, save: ["rules"] };
@@ -255,6 +297,8 @@ const handlers = {
   async pause({ ruleId, minutes }) {
     const mins = Math.min(60, Math.max(1, Number(minutes) || 5));
     return withState((state) => {
+      const rule = state.rules.find((r) => r.id === ruleId);
+      if (Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
       state.pauses[ruleId] = Date.now() + mins * 60_000;
       return { result: { ok: true, until: state.pauses[ruleId] }, save: ["pauses"] };
     });
@@ -265,6 +309,35 @@ const handlers = {
       delete state.pauses[ruleId];
       return { result: { ok: true }, save: ["pauses"] };
     });
+  },
+
+  async strictBegin({ config }) {
+    return withState((state) => {
+      if (state.strict.lifecycle !== Strict.StrictLifecycle.Inactive) return { result: { ok: false, error: "Strict Mode is already on." } };
+      if (!state.rules.some((r) => r.enabled)) return { result: { ok: false, error: "Turn on at least one rule first." } };
+      try {
+        state.strict = Strict.beginActivation(config, Date.now());
+      } catch (e) {
+        return { result: { ok: false, error: e.message } };
+      }
+      return { result: { ok: true, strict: state.strict }, save: ["strict"] };
+    });
+  },
+
+  async strictCancelActivation() {
+    return strictStep((s) => Strict.cancelActivation(s));
+  },
+
+  async strictBeginDeactivation() {
+    return strictStep((s) => Strict.beginDeactivation(s, Date.now()));
+  },
+
+  async strictKeepOn() {
+    return strictStep((s) => Strict.cancelDeactivation(s));
+  },
+
+  async strictConfirmOff() {
+    return strictStep((s) => Strict.confirmDeactivation(s));
   },
 
   async setCommitment({ text }) {
@@ -279,6 +352,15 @@ const handlers = {
   },
 };
 
+const LOCKED = "Strict Mode is on, so this rule is locked until it ends.";
+
+function strictStep(fn) {
+  return withState((state) => {
+    state.strict = fn(state.strict);
+    return { result: { ok: true, strict: state.strict }, save: ["strict"] };
+  });
+}
+
 function ctx(state) {
   return { rules: state.rules, ledger: state.ledger, pausedRuleIds: pausedIds(state), commitments: state.commitments };
 }
@@ -290,6 +372,7 @@ function ruleView(state, rule, dayKey) {
     rule,
     snapshot: snap,
     pausedUntil: state.pauses[rule.id] || null,
+    locked: Strict.isRuleProtected(state.strict, rule, state.pauses),
     activeNow: isActiveAt(rule, orlojDay(now), minuteOfDay(now)),
   };
 }

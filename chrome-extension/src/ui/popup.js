@@ -24,6 +24,10 @@ async function render() {
     siteBox.append(h("div", { class: "card row between" }, h("strong", { class: "grow" }, host), line));
   }
 
+  if (state.strictProtecting) {
+    siteBox.append(h("p", { class: "small", style: "margin-top:10px" }, h("span", { class: "badge" }, "Strict Mode on")));
+  }
+
   if (state.rules.length === 0) {
     list.append(
       h("div", { class: "card stack" },

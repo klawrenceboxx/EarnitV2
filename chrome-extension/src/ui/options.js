@@ -1,5 +1,6 @@
 import { send, h, typeIcon, typeBadge, ruleStatus, ruleTitle, scheduleLabel, ratioLabel, RULE_TYPE_META, RuleType } from "./common.js";
 import { ALLOWED_RATIOS } from "../core/rules.js";
+import { renderStrictCard } from "./strict-ui.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -22,6 +23,7 @@ $("form").addEventListener("submit", save);
 
 async function renderList() {
   const state = await send("getState");
+  renderStrictCard($("strict"), state, renderList);
   const list = $("list");
   list.replaceChildren();
   if (state.rules.length === 0) {
@@ -31,7 +33,7 @@ async function renderList() {
   for (const view of state.rules) {
     const { rule } = view;
     const st = ruleStatus(view);
-    const toggle = h("input", { type: "checkbox", checked: rule.enabled, onchange: (e) => send("setEnabled", { id: rule.id, enabled: e.target.checked }).then(renderList) });
+    const toggle = h("input", { type: "checkbox", checked: rule.enabled, disabled: view.locked, onchange: (e) => send("setEnabled", { id: rule.id, enabled: e.target.checked }).then(renderList) });
     let detail;
     if (rule.type === RuleType.EarnRewardTime) detail = `Earn on ${rule.earnDomains.join(", ")} · ${ratioLabel(rule)}`;
     else if (rule.type === RuleType.CompleteToUnlock) detail = rule.requirements.map((r) => `${Math.round(r.requiredSeconds / 60)} min on ${r.domain}`).join(", ") + (rule.requiresDailyCommitment ? " · daily commitment" : "");
@@ -44,8 +46,12 @@ async function renderList() {
         h("p", { class: "small muted" }, scheduleLabel(rule)),
         h("div", { class: "row" }, typeBadge(rule.type), h("span", { class: "grow" }),
           view.pausedUntil ? h("button", { class: "btn quiet small", onclick: () => send("resume", { ruleId: rule.id }).then(renderList) }, "End pause") : "",
-          h("button", { class: "btn secondary small", onclick: () => openEditor(rule) }, "Edit"),
-          h("button", { class: "btn danger small", onclick: (e) => confirmDelete(rule, e.currentTarget) }, "Delete"))
+          view.locked
+            ? h("span", { class: "badge", title: "Strict Mode is on" }, "Locked by Strict Mode")
+            : [
+                h("button", { class: "btn secondary small", onclick: () => openEditor(rule) }, "Edit"),
+                h("button", { class: "btn danger small", onclick: (e) => confirmDelete(rule, e.currentTarget) }, "Delete"),
+              ])
       )
     );
   }
@@ -148,4 +154,7 @@ function toTime(m) { return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}
 function fromTime(v) { const [hh, mm] = (v || "0:0").split(":").map(Number); return hh * 60 + mm; }
 
 renderList();
-setInterval(() => { if (!$("editor").open && armedDeletes.size === 0) renderList(); }, 5000);
+// Refresh each second so Strict Mode countdowns tick; skip while a dialog or delete confirm is open.
+setInterval(() => {
+  if (!$("editor").open && !$("strict-dialog").open && armedDeletes.size === 0) renderList();
+}, 1000);

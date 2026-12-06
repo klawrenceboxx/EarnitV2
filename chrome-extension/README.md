@@ -20,6 +20,13 @@ Three rule types, matching `EarnItRuleStore.RuleType` on Android:
 | **Complete to Unlock** | Spend N minutes on each listed site; the blocked sites then open for the rest of the day. Optional daily commitment (Benjamin Franklin mode) asks what you'll get done before anything unlocks. |
 | **Scheduled Block** | Hard block during the chosen days and hours. |
 
+**Strict Mode** (ported from `StrictModeStore.kt` / `StrictModePolicy.kt`): pick how long it lasts
+(1 h, 24 h, 7 days, custom hours up to 30 days, or until you turn it off) and how long turning it off early
+takes (10 min to 24 h). After a 30-second grace period to cancel, every rule that's switched on is locked:
+no editing, pausing, switching off or deleting (new rules can still be added). Chrome's extensions page is
+redirected so Orloj can't be disabled from there. Turning it off early means starting the countdown and
+confirming once it reaches zero.
+
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).
 - Balances reset at midnight and whenever a rule's sites, rate or schedule change (`RewardLedger.signature`).
@@ -38,13 +45,14 @@ Web-specific choices:
 ```
 manifest.json          MV3 manifest
 src/core/rules.js      Pure rule engine + ledger (no chrome.* calls; port of the Kotlin logic)
+src/core/strict.js     Pure Strict Mode lifecycle
 src/background.js      Service worker: state, gating, message API
 src/content.js         Heartbeat on each page + remaining-time pill
 src/ui/                Popup, rules page (options), blocked page
-test/rules.test.js     Node tests for the engine
+test/                  Node tests for the engine and Strict Mode
 ```
 
-State lives in `chrome.storage.local` under `rules`, `ledger`, `pauses`, `commitments`, `blockedAttempts`.
+State lives in `chrome.storage.local` under `rules`, `ledger`, `pauses`, `commitments`, `blockedAttempts`, `strict`.
 Rule JSON keeps Android's field names (`type`, `blockedDomains`, `rewardSecondsPerProductiveSecond`,
 `activeDays`, `timeWindows`, `requiresDailyCommitment`, …) with web stand-ins for apps
 (`earnDomains` for `productiveApps`, `requirements[].domain` for `requirements[].app`),
@@ -61,6 +69,6 @@ After editing, hit the reload icon on the Orloj card in `chrome://extensions`.
 
 ## Not in this version yet
 
-- Strict Mode (Chrome lets anyone disable an extension from `chrome://extensions`; a hard lock needs Chrome enterprise policy or a companion app).
+- Strict Mode limits: Chrome always lets someone right-click the toolbar icon and choose "Remove from Chrome", and Incognito windows skip Orloj unless "Allow in Incognito" is switched on before Strict Mode starts (the setup dialog checks this). A truly unremovable lock needs Chrome enterprise policy or a desktop companion app.
 - Deep Work sessions, analytics screens, Pro paywall / sync (no backend exists yet; the Android app is local-only too).
 - Chrome Web Store listing.
