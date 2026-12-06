@@ -11,7 +11,7 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
-    TARGETED_DEVICE_FAMILY: "1,2"  # iPhone and iPad
+    TARGETED_DEVICE_FAMILY: "1"    # iPhone only for now; on iPad it runs in iPhone compatibility mode
     DEVELOPMENT_TEAM: ""           # your 10-character Team ID from developer.apple.com/account
     CODE_SIGN_STYLE: Automatic
 
@@ -32,8 +32,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UISupportedInterfaceOrientations~ipad:
-          [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: Orloj/Orloj.entitlements
