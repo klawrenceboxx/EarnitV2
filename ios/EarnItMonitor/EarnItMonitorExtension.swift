@@ -5,10 +5,10 @@ import DeviceActivity
 import Foundation
 import ManagedSettings
 
-final class OrlojMonitorExtension: DeviceActivityMonitor {
+final class EarnItMonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
-        guard let (prefix, id) = activity.orlojParts, let rule = SharedStore.rule(id: id), rule.enabled else { return }
+        guard let (prefix, id) = activity.earnitParts, let rule = SharedStore.rule(id: id), rule.enabled else { return }
 
         switch prefix {
         case .earn:
@@ -23,7 +23,7 @@ final class OrlojMonitorExtension: DeviceActivityMonitor {
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
-        guard let (prefix, id) = activity.orlojParts, let rule = SharedStore.rule(id: id) else { return }
+        guard let (prefix, id) = activity.earnitParts, let rule = SharedStore.rule(id: id) else { return }
 
         switch prefix {
         case .window:
@@ -38,7 +38,7 @@ final class OrlojMonitorExtension: DeviceActivityMonitor {
 
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
-        guard let (prefix, id) = activity.orlojParts, let rule = SharedStore.rule(id: id) else { return }
+        guard let (prefix, id) = activity.earnitParts, let rule = SharedStore.rule(id: id) else { return }
 
         switch prefix {
         case .earn:
@@ -55,7 +55,7 @@ final class OrlojMonitorExtension: DeviceActivityMonitor {
 
     private func finishSpending(_ rule: Rule) {
         SharedStore.updateLedger { $0.spendingSince[rule.id] = nil }
-        DeviceActivityCenter().stopMonitoring([.orloj(.spend, rule.id)])
+        DeviceActivityCenter().stopMonitoring([.earnit(.spend, rule.id)])
         if rule.enabled { Shields.block(rule) }
     }
 }

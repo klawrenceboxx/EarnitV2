@@ -1,10 +1,10 @@
 // Handles the buttons on the shield. A shield cannot open an app directly, so
-// "Open Orloj" posts a notification that opens the app when tapped.
+// "Open EarnIt" posts a notification that opens the app when tapped.
 
 import ManagedSettings
 import UserNotifications
 
-final class OrlojShieldAction: ShieldActionDelegate {
+final class EarnItShieldAction: ShieldActionDelegate {
     override func handle(action: ShieldAction, for application: ApplicationToken, completionHandler: @escaping (ShieldActionResponse) -> Void) {
         respond(to: action, completionHandler)
     }
@@ -22,8 +22,8 @@ final class OrlojShieldAction: ShieldActionDelegate {
         case .primaryButtonPressed:
             let content = UNMutableNotificationContent()
             content.title = "Earn your time"
-            content.body = "Tap to open Orloj and spend or earn Reward Time."
-            let request = UNNotificationRequest(identifier: "orloj.open", content: content, trigger: nil)
+            content.body = "Tap to open EarnIt and spend or earn Reward Time."
+            let request = UNNotificationRequest(identifier: "earnit.open", content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request) { _ in completionHandler(.close) }
         case .secondaryButtonPressed:
             completionHandler(.close)

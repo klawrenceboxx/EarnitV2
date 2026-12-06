@@ -21,7 +21,7 @@ jobs:
         run: xcodegen generate
       - name: Build for the simulator (no signing)
         run: |
-          xcodebuild -project Orloj.xcodeproj -scheme Orloj \
+          xcodebuild -project EarnIt.xcodeproj -scheme EarnIt \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build | tail -n 80
           exit ${PIPESTATUS[0]}

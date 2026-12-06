@@ -1,6 +1,6 @@
 # Generate the Xcode project with XcodeGen:  brew install xcodegen && xcodegen
-# (Orloj.xcodeproj is generated, so it is not committed.)
-name: Orloj
+# (EarnIt.xcodeproj is generated, so it is not committed.)
+name: EarnIt
 options:
   bundleIdPrefix: com.kaleel
   deploymentTarget:
@@ -12,105 +12,105 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"    # iPhone only for now; on iPad it runs in iPhone compatibility mode
-    DEVELOPMENT_TEAM: ""           # your 10-character Team ID from developer.apple.com/account
+    DEVELOPMENT_TEAM: WZWAP9BGY4
     CODE_SIGN_STYLE: Automatic
 
 targets:
-  Orloj:
+  EarnIt:
     type: application
     platform: iOS
-    sources: [Orloj, Shared]
+    sources: [EarnIt, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.orloj
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.earnit
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
-      path: Orloj/Info.plist
+      path: EarnIt/Info.plist
       properties:
-        CFBundleDisplayName: Orloj
+        CFBundleDisplayName: EarnIt
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
     entitlements:
-      path: Orloj/Orloj.entitlements
+      path: EarnIt/EarnIt.entitlements
       properties:
         com.apple.developer.family-controls: true
-        com.apple.security.application-groups: [group.com.kaleel.orloj]
+        com.apple.security.application-groups: [group.com.kaleel.earnit]
     dependencies:
-      - target: OrlojMonitor
-      - target: OrlojShield
-      - target: OrlojShieldAction
+      - target: EarnItMonitor
+      - target: EarnItShield
+      - target: EarnItShieldAction
 
-  OrlojMonitor:
+  EarnItMonitor:
     type: app-extension
     platform: iOS
-    sources: [OrlojMonitor, Shared]
+    sources: [EarnItMonitor, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.orloj.monitor
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.earnit.monitor
     info:
-      path: OrlojMonitor/Info.plist
+      path: EarnItMonitor/Info.plist
       properties:
-        CFBundleDisplayName: Orloj Monitor
+        CFBundleDisplayName: EarnIt Monitor
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).OrlojMonitorExtension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).EarnItMonitorExtension
     entitlements:
-      path: OrlojMonitor/OrlojMonitor.entitlements
+      path: EarnItMonitor/EarnItMonitor.entitlements
       properties:
         com.apple.developer.family-controls: true
-        com.apple.security.application-groups: [group.com.kaleel.orloj]
+        com.apple.security.application-groups: [group.com.kaleel.earnit]
 
-  OrlojShield:
+  EarnItShield:
     type: app-extension
     platform: iOS
-    sources: [OrlojShield, Shared]
+    sources: [EarnItShield, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.orloj.shield
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.earnit.shield
     info:
-      path: OrlojShield/Info.plist
+      path: EarnItShield/Info.plist
       properties:
-        CFBundleDisplayName: Orloj Shield
+        CFBundleDisplayName: EarnIt Shield
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).OrlojShieldConfiguration
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).EarnItShieldConfiguration
     entitlements:
-      path: OrlojShield/OrlojShield.entitlements
+      path: EarnItShield/EarnItShield.entitlements
       properties:
         com.apple.developer.family-controls: true
-        com.apple.security.application-groups: [group.com.kaleel.orloj]
+        com.apple.security.application-groups: [group.com.kaleel.earnit]
 
-  OrlojShieldAction:
+  EarnItShieldAction:
     type: app-extension
     platform: iOS
-    sources: [OrlojShieldAction, Shared]
+    sources: [EarnItShieldAction, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.orloj.shieldaction
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaleel.earnit.shieldaction
     info:
-      path: OrlojShieldAction/Info.plist
+      path: EarnItShieldAction/Info.plist
       properties:
-        CFBundleDisplayName: Orloj Shield Action
+        CFBundleDisplayName: EarnIt Shield Action
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).OrlojShieldAction
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).EarnItShieldAction
     entitlements:
-      path: OrlojShieldAction/OrlojShieldAction.entitlements
+      path: EarnItShieldAction/EarnItShieldAction.entitlements
       properties:
         com.apple.developer.family-controls: true
-        com.apple.security.application-groups: [group.com.kaleel.orloj]
+        com.apple.security.application-groups: [group.com.kaleel.earnit]
 
 schemes:
-  Orloj:
+  EarnIt:
     build:
       targets:
-        Orloj: all
+        EarnIt: all

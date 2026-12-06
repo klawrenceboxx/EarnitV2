@@ -12,7 +12,7 @@ import ManagedSettings
 
 enum AppGroup {
     /// Must match the App Group in every target's entitlements and in the Apple Developer portal.
-    static let id = "group.com.kaleel.orloj"
+    static let id = "group.com.kaleel.earnit"
     static var defaults: UserDefaults { UserDefaults(suiteName: id) ?? .standard }
 }
 
@@ -76,11 +76,11 @@ enum ActivityPrefix: String {
 }
 
 extension DeviceActivityName {
-    static func orloj(_ prefix: ActivityPrefix, _ id: UUID) -> DeviceActivityName {
+    static func earnit(_ prefix: ActivityPrefix, _ id: UUID) -> DeviceActivityName {
         DeviceActivityName("\(prefix.rawValue).\(id.uuidString)")
     }
 
-    var orlojParts: (prefix: ActivityPrefix, ruleID: UUID)? {
+    var earnitParts: (prefix: ActivityPrefix, ruleID: UUID)? {
         let parts = rawValue.split(separator: ".", maxSplits: 1).map(String.init)
         guard parts.count == 2, let prefix = ActivityPrefix(rawValue: parts[0]), let id = UUID(uuidString: parts[1]) else {
             return nil
@@ -121,8 +121,8 @@ struct Ledger: Codable {
 }
 
 enum SharedStore {
-    private static let rulesKey = "orloj.rules.v1"
-    private static let ledgerKey = "orloj.ledger.v1"
+    private static let rulesKey = "earnit.rules.v1"
+    private static let ledgerKey = "earnit.ledger.v1"
 
     static func loadRules() -> [Rule] {
         guard let data = AppGroup.defaults.data(forKey: rulesKey) else { return [] }
@@ -225,7 +225,7 @@ enum Monitoring {
                     threshold: DateComponents(minute: step * Rule.stepMinutes)
                 )
             }
-            try center.startMonitoring(.orloj(.earn, rule.id), during: allDay, events: events)
+            try center.startMonitoring(.earnit(.earn, rule.id), during: allDay, events: events)
             // A restarted monitor counts usage from zero again, so start the step count over too.
             SharedStore.updateLedger { $0.creditedSteps[rule.id] = 0 }
             Shields.block(rule)
@@ -237,7 +237,7 @@ enum Monitoring {
                 webDomains: rule.earnSelection.webDomainTokens,
                 threshold: DateComponents(minute: rule.requiredMinutes)
             )
-            try center.startMonitoring(.orloj(.unlock, rule.id), during: allDay, events: [.done: done])
+            try center.startMonitoring(.earnit(.unlock, rule.id), during: allDay, events: [.done: done])
             if SharedStore.loadLedger().unlockedToday.contains(rule.id) {
                 Shields.unblock(rule.id)
             } else {
@@ -250,13 +250,13 @@ enum Monitoring {
                 intervalEnd: DateComponents(hour: rule.endMinute / 60, minute: rule.endMinute % 60),
                 repeats: true
             )
-            try center.startMonitoring(.orloj(.window, rule.id), during: schedule)
+            try center.startMonitoring(.earnit(.window, rule.id), during: schedule)
             if isInsideWindow(rule) { Shields.block(rule) } else { Shields.unblock(rule.id) }
         }
     }
 
     static func stop(_ id: UUID) {
-        center.stopMonitoring([.orloj(.earn, id), .orloj(.spend, id), .orloj(.unlock, id), .orloj(.window, id)])
+        center.stopMonitoring([.earnit(.earn, id), .earnit(.spend, id), .earnit(.unlock, id), .earnit(.window, id)])
         Shields.unblock(id)
     }
 
@@ -282,8 +282,8 @@ enum Monitoring {
             webDomains: rule.blockedSelection.webDomainTokens,
             threshold: DateComponents(minute: minutes)
         )
-        center.stopMonitoring([.orloj(.spend, rule.id)])
-        try center.startMonitoring(.orloj(.spend, rule.id), during: schedule, events: [.done: used])
+        center.stopMonitoring([.earnit(.spend, rule.id)])
+        try center.startMonitoring(.earnit(.spend, rule.id), during: schedule, events: [.done: used])
 
         SharedStore.updateLedger {
             $0.balanceSeconds[rule.id, default: 0] -= seconds

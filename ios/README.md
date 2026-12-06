@@ -1,4 +1,4 @@
-# Orloj for iOS
+# EarnIt for iOS
 
 SwiftUI port of the Android EarnItV2 app, built on Apple's Screen Time API
 (FamilyControls, ManagedSettings, DeviceActivity). Same three rule types as Android:
@@ -9,9 +9,9 @@ SwiftUI port of the Android EarnItV2 app, built on Apple's Screen Time API
 | Complete to Unlock | Blocked apps stay shielded until the earn apps reach the required minutes today. |
 | Scheduled Block | Blocked apps are shielded during a daily window. |
 
-Targets: `Orloj` (app), `OrlojMonitor` (DeviceActivity monitor), `OrlojShield` (blocked screen),
-`OrlojShieldAction` (blocked-screen buttons). They share rules and the daily ledger through the
-App Group `group.com.kaleel.orloj`.
+Targets: `EarnIt` (app), `EarnItMonitor` (DeviceActivity monitor), `EarnItShield` (blocked screen),
+`EarnItShieldAction` (blocked-screen buttons). They share rules and the daily ledger through the
+App Group `group.com.kaleel.earnit`.
 
 ## Build
 
@@ -19,10 +19,10 @@ Needs a Mac with Xcode 16+. CI (`.github/workflows/ios.yml`) checks that it comp
 
 ```sh
 brew install xcodegen
-cd ios && xcodegen && open Orloj.xcodeproj
+cd ios && xcodegen && open EarnIt.xcodeproj
 ```
 
-Set your Team ID in `project.yml` (`DEVELOPMENT_TEAM`), then run on a real iPhone or iPad.
+Team ID (WZWAP9BGY4) is already set in `project.yml`. Run on a real iPhone or iPad.
 Screen Time blocking does not work in the simulator.
 
 ## Before TestFlight

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct OrlojApp: App {
+struct EarnItApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 

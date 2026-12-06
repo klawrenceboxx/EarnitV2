@@ -32,7 +32,7 @@ struct HomeView: View {
                 .padding(20)
             }
             .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("Orloj")
+            .navigationTitle("EarnIt")
             .refreshable { model.refresh() }
             .sheet(item: $editing) { rule in
                 RuleEditorView(rule: rule, isNew: !model.rules.contains { $0.id == rule.id })

@@ -14,11 +14,11 @@ struct OnboardingView: View {
                 Text("Screen time you earn.")
                     .font(.largeTitle.bold())
                     .foregroundStyle(Theme.text)
-                Text("Orloj keeps your distracting apps locked. Time in the apps that move you forward earns minutes you can spend on them.")
+                Text("EarnIt keeps your distracting apps locked. Time in the apps that move you forward earns minutes you can spend on them.")
                     .font(.body)
                     .foregroundStyle(Theme.secondary)
                 VStack(alignment: .leading, spacing: 12) {
-                    step("1", "Allow Screen Time access, so Orloj can lock apps.")
+                    step("1", "Allow Screen Time access, so EarnIt can lock apps.")
                     step("2", "Pick the apps that earn time and the apps to lock.")
                     step("3", "Earn minutes, then spend them when you want.")
                 }
@@ -33,7 +33,7 @@ struct OnboardingView: View {
                         .background(Theme.accent, in: Capsule())
                         .foregroundStyle(Theme.background)
                 }
-                Text("Your app choices stay on this device. Apple never shows Orloj which apps you use.")
+                Text("Your app choices stay on this device. Apple never shows EarnIt which apps you use.")
                     .font(.footnote)
                     .foregroundStyle(Theme.secondary)
             }
