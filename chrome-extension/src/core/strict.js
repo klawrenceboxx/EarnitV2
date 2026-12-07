@@ -132,7 +132,7 @@ export function confirmDeactivation(state) {
   return state.lifecycle === StrictLifecycle.DeactivationReady ? inactive(state.config) : state;
 }
 
-/** Browser pages that could switch Orloj off; redirected while Strict Mode protects. */
+/** Browser pages that could switch EarnIt off; redirected while Strict Mode protects. */
 export function isGuardedBrowserPage(url) {
   if (typeof url !== "string") return false;
   return /^(chrome|edge|brave|opera|vivaldi):\/\/extensions/i.test(url);

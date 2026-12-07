@@ -1,4 +1,4 @@
-// Orloj heartbeat. Runs on every page and reports focused time to the service worker.
+// EarnIt heartbeat. Runs on every page and reports focused time to the service worker.
 // Time only counts while this tab is visible and its window has focus.
 (() => {
   if (window.top !== window) return; // top frame only
@@ -55,7 +55,7 @@
     const sec = Math.max(0, res.remainingSeconds);
     const m = Math.floor(sec / 60);
     const ss = String(sec % 60).padStart(2, "0");
-    pill.textContent = `Orloj · ${m}:${ss} left`;
+    pill.textContent = `EarnIt · ${m}:${ss} left`;
     pill.style.borderColor = sec <= 60 ? "#FFA69E" : "#584A43";
   }
 

@@ -46,7 +46,7 @@ export function renderSyncCard(root, state, refresh) {
         h("div", { class: "row between" },
           h("div", {}, h("h3", {}, "Synced with your phone"), h("p", { class: "small muted" }, `${s.email} · last synced ${last}`)),
           h("span", { class: "badge type-earn" }, "On")),
-        h("p", { class: "small muted" }, "Rules and today's earned time are shared with the Orloj app on your phone. Time earned there can be spent here, and the other way round. Syncs every minute."),
+        h("p", { class: "small muted" }, "Rules and today's earned time are shared with the EarnIt app on your phone. Time earned there can be spent here, and the other way round. Syncs every minute."),
         problem,
         note,
         h("div", { class: "row" },
@@ -66,7 +66,7 @@ export function renderSyncCard(root, state, refresh) {
   const emailInput = h("input", { type: "email", placeholder: "you@example.com", value: ui.email, oninput: (e) => (ui.email = e.target.value), disabled: ui.codeSent || ui.busy });
   const children = [
     h("h3", {}, "Sync with your phone"),
-    h("p", { class: "small muted" }, "Sign in with the same email you use in the Orloj app on your phone. Your rules and today's earned time will be shared between them."),
+    h("p", { class: "small muted" }, "Sign in with the same email you use in the EarnIt app on your phone. Your rules and today's earned time will be shared between them."),
     h("label", { class: "field" }, h("span", {}, "Email"), emailInput),
   ];
   if (!ui.codeSent) {

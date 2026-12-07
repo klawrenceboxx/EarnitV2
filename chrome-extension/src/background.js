@@ -1,4 +1,4 @@
-// Orloj service worker: owns all state, credits focused time, and gates sites.
+// EarnIt service worker: owns all state, credits focused time, and gates sites.
 import {
   RuleType,
   makeRule,

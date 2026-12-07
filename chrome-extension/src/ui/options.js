@@ -61,7 +61,7 @@ async function renderList() {
       )
     );
   }
-  $("footer").textContent = state.blockedAttemptsToday ? `Orloj stopped ${state.blockedAttemptsToday} visit${state.blockedAttemptsToday === 1 ? "" : "s"} today.` : "";
+  $("footer").textContent = state.blockedAttemptsToday ? `EarnIt stopped ${state.blockedAttemptsToday} visit${state.blockedAttemptsToday === 1 ? "" : "s"} today.` : "";
 }
 
 const armedDeletes = new Set();

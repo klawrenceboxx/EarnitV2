@@ -1,4 +1,4 @@
-// Orloj rule engine for the browser.
+// EarnIt rule engine for the browser.
 // Pure functions with no chrome.* calls, so they run in Node tests too.
 // Ported from the Android app: EarnItRuleStore.kt, RuleAccessEvaluator.kt,
 // BlockedDomain.kt and RewardLedger.kt. Keep the behaviour in step with them.

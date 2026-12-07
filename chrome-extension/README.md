@@ -1,6 +1,6 @@
-# Orloj for Chrome
+# EarnIt for Chrome
 
-The Chrome version of Orloj (formerly EarnIt). Distracting sites stay closed until you earn them,
+The Chrome version of EarnIt. Distracting sites stay closed until you earn them,
 using the same rules as the Android app in this repo.
 
 ## Install it (developer mode, about a minute)
@@ -8,7 +8,7 @@ using the same rules as the Android app in this repo.
 1. Download `orloj-chrome.zip` and unzip it (or use this `chrome-extension/` folder directly).
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. Click **Load unpacked** and pick the unzipped folder (the one with `manifest.json`).
-4. Pin Orloj from the puzzle-piece menu. The rules page opens on first install.
+4. Pin EarnIt from the puzzle-piece menu. The rules page opens on first install.
 
 ## How it works
 
@@ -24,10 +24,10 @@ Three rule types, matching `EarnItRuleStore.RuleType` on Android:
 (1 h, 24 h, 7 days, custom hours up to 30 days, or until you turn it off) and how long turning it off early
 takes (10 min to 24 h). After a 30-second grace period to cancel, every rule that's switched on is locked:
 no editing, pausing, switching off or deleting (new rules can still be added). Chrome's extensions page is
-redirected so Orloj can't be disabled from there. Turning it off early means starting the countdown and
+redirected so EarnIt can't be disabled from there. Turning it off early means starting the countdown and
 confirming once it reaches zero.
 
-**Sync with your phone** (v0.3): on the rules page, sign in with the same email as the Orloj app on
+**Sync with your phone** (v0.3): on the rules page, sign in with the same email as the EarnIt app on
 your Android phone (Settings → Cloud Sync). Rules and today's earned time are then shared:
 
 - A rule made on the phone shows up here. Its phone apps are kept and, for common apps, enforced on
@@ -80,10 +80,10 @@ npm test        # engine tests (Node 20+)
 npm run zip     # builds orloj-chrome.zip for sharing / Web Store upload
 ```
 
-After editing, hit the reload icon on the Orloj card in `chrome://extensions`.
+After editing, hit the reload icon on the EarnIt card in `chrome://extensions`.
 
 ## Not in this version yet
 
-- Strict Mode limits: Chrome always lets someone right-click the toolbar icon and choose "Remove from Chrome", and Incognito windows skip Orloj unless "Allow in Incognito" is switched on before Strict Mode starts (the setup dialog checks this). A truly unremovable lock needs Chrome enterprise policy or a desktop companion app.
+- Strict Mode limits: Chrome always lets someone right-click the toolbar icon and choose "Remove from Chrome", and Incognito windows skip EarnIt unless "Allow in Incognito" is switched on before Strict Mode starts (the setup dialog checks this). A truly unremovable lock needs Chrome enterprise policy or a desktop companion app.
 - Deep Work sessions, analytics screens, Pro paywall. Strict Mode isn't synced between devices yet.
 - Chrome Web Store listing.

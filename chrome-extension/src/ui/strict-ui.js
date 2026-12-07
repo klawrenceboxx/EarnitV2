@@ -43,7 +43,7 @@ export function renderStrictCard(root, state, onChange) {
   if (strict.lifecycle === StrictLifecycle.Inactive) {
     root.append(
       h("div", { class: "card stack" },
-        h("div", { class: "row" }, icon, h("div", { class: "grow" }, h("h3", {}, "Strict Mode"), h("p", { class: "small muted" }, "Lock your rules so you can't edit, pause or delete them, and lock Chrome's extensions page so Orloj can't be switched off."))),
+        h("div", { class: "row" }, icon, h("div", { class: "grow" }, h("h3", {}, "Strict Mode"), h("p", { class: "small muted" }, "Lock your rules so you can't edit, pause or delete them, and lock Chrome's extensions page so EarnIt can't be switched off."))),
         h("button", { class: "btn secondary block", onclick: () => openSetup(state, onChange) }, "Turn on Strict Mode"))
     );
     return;
@@ -106,10 +106,10 @@ function openSetup(state, onChange) {
   renderCountdown();
 
   const incognito = state.incognitoAllowed
-    ? h("p", { class: "small" }, h("span", { class: "badge type-earn" }, "Ready"), " Orloj also runs in Incognito windows.")
+    ? h("p", { class: "small" }, h("span", { class: "badge type-earn" }, "Ready"), " EarnIt also runs in Incognito windows.")
     : h("div", { class: "card stack status-warn", style: "padding:12px" },
-        h("p", { class: "small" }, h("strong", {}, "Do this first: "), "Incognito windows can skip Orloj. Open ", h("code", {}, "chrome://extensions"), ", click Details on Orloj, and turn on Allow in Incognito. You can't open that page once Strict Mode starts."),
-        h("button", { type: "button", class: "btn quiet small", onclick: () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }) }, "Open Orloj's settings"));
+        h("p", { class: "small" }, h("strong", {}, "Do this first: "), "Incognito windows can skip EarnIt. Open ", h("code", {}, "chrome://extensions"), ", click Details on EarnIt, and turn on Allow in Incognito. You can't open that page once Strict Mode starts."),
+        h("button", { type: "button", class: "btn quiet small", onclick: () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }) }, "Open EarnIt's settings"));
 
   const start = h("button", { type: "button", class: "btn grow", onclick: async () => {
     const res = await send("strictBegin", { config });

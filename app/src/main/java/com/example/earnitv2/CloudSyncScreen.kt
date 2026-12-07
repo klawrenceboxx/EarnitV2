@@ -131,7 +131,7 @@ internal fun CloudSyncScreen(
                 } else {
                     Text("Sync with Chrome and your other devices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Sign in with the same email here and in the Orloj Chrome extension. Your Rules and today's " +
+                        "Sign in with the same email here and in the EarnIt Chrome extension. Your Rules and today's " +
                             "earned time are shared, so time earned on this phone can be spent in Chrome and the other way round. " +
                             "App usage history stays on this phone.",
                         style = MaterialTheme.typography.bodyMedium,
