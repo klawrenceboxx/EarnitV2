@@ -156,7 +156,7 @@ internal fun CloudSyncScreen(
                                     when (result) {
                                         is CloudResult.Ok -> {
                                             codeSent = true
-                                            message = "We emailed a 6-digit code to $email."
+                                            message = "We emailed a sign-in code to $email."
                                         }
                                         else -> message = cloudResultMessage(result)
                                     }
