@@ -16,3 +16,5 @@
 local.properties
 .claude/settings.local.json
 supabase/.temp/
+chrome-extension/orloj-chrome.zip
+chrome-extension/node_modules/
