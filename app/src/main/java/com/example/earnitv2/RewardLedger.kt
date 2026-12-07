@@ -47,7 +47,7 @@ object RewardLedger {
         val newlyEarnedSeconds = (safeProductiveSeconds - creditedSeconds).coerceAtLeast(0L)
 
         if (newlyEarnedSeconds <= 0L) {
-            return Snapshot(creditedSeconds, rewardIssuedSeconds, rewardConsumedSeconds)
+            return withRemote(context, rule, Snapshot(creditedSeconds, rewardIssuedSeconds, rewardConsumedSeconds))
         }
 
         val updatedRewardIssuedSeconds = rewardIssuedSeconds + issueRewardSeconds(newlyEarnedSeconds, rule)
@@ -56,7 +56,7 @@ object RewardLedger {
             .putLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), updatedRewardIssuedSeconds)
             .commit()
 
-        return Snapshot(safeProductiveSeconds, updatedRewardIssuedSeconds, rewardConsumedSeconds)
+        return withRemote(context, rule, Snapshot(safeProductiveSeconds, updatedRewardIssuedSeconds, rewardConsumedSeconds))
     }
 
     @Synchronized
@@ -69,11 +69,14 @@ object RewardLedger {
         val productiveCreditedSeconds = prefs.getLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), 0L)
         val rewardIssuedSeconds = prefs.getLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), 0L)
         val rewardConsumedSeconds = prefs.getLong(ruleKey(rule, KEY_REWARD_CONSUMED_SECONDS), 0L)
-        val remainingRewardSeconds = (rewardIssuedSeconds - rewardConsumedSeconds).coerceAtLeast(0L)
+        // Time earned on other devices (synced) can be spent here too.
+        val remote = RemoteLedgerStore.counters(context, rule.id)
+        val remainingRewardSeconds = (rewardIssuedSeconds + remote.issuedSeconds - rewardConsumedSeconds - remote.consumedSeconds)
+            .coerceAtLeast(0L)
         val secondsToConsume = consumedSeconds.coerceAtLeast(0L).coerceAtMost(remainingRewardSeconds)
 
         if (secondsToConsume <= 0L) {
-            return Snapshot(productiveCreditedSeconds, rewardIssuedSeconds, rewardConsumedSeconds)
+            return withRemote(context, rule, Snapshot(productiveCreditedSeconds, rewardIssuedSeconds, rewardConsumedSeconds))
         }
 
         val updatedRewardConsumedSeconds = rewardConsumedSeconds + secondsToConsume
@@ -81,11 +84,38 @@ object RewardLedger {
             .putLong(ruleKey(rule, KEY_REWARD_CONSUMED_SECONDS), updatedRewardConsumedSeconds)
             .commit()
 
-        return Snapshot(productiveCreditedSeconds, rewardIssuedSeconds, updatedRewardConsumedSeconds)
+        return withRemote(context, rule, Snapshot(productiveCreditedSeconds, rewardIssuedSeconds, updatedRewardConsumedSeconds))
     }
 
+    /** This device's balance plus what other signed-in devices earned and spent today. */
     @Synchronized
-    fun snapshot(context: Context, rule: EarnItRuleStore.Rule): Snapshot {
+    fun snapshot(context: Context, rule: EarnItRuleStore.Rule): Snapshot =
+        withRemote(context, rule, localSnapshot(context, rule))
+
+    /** Today's counters recorded on this device only, as pushed to the shared ledger. */
+    @Synchronized
+    internal fun localCounters(context: Context, rule: EarnItRuleStore.Rule): LedgerCounters {
+        val local = localSnapshot(context, rule)
+        val prefs = currentPrefs(context, rule)
+        val prefix = "${rule.id}_${KEY_REQUIREMENT_PROGRESS_SECONDS}_"
+        val progress = prefs.all.entries
+            .filter { it.key.startsWith(prefix) }
+            .mapNotNull { (key, value) -> (value as? Long)?.let { key.removePrefix(prefix) to it } }
+            .toMap()
+        return LedgerCounters(local.rewardIssuedSeconds, local.rewardConsumedSeconds, progress)
+    }
+
+    private fun withRemote(context: Context, rule: EarnItRuleStore.Rule, local: Snapshot): Snapshot {
+        val remote = RemoteLedgerStore.counters(context, rule.id)
+        if (remote.issuedSeconds == 0L && remote.consumedSeconds == 0L) return local
+        return Snapshot(
+            productiveCreditedSeconds = local.productiveCreditedSeconds,
+            rewardIssuedSeconds = local.rewardIssuedSeconds + remote.issuedSeconds,
+            rewardConsumedSeconds = local.rewardConsumedSeconds + remote.consumedSeconds
+        )
+    }
+
+    private fun localSnapshot(context: Context, rule: EarnItRuleStore.Rule): Snapshot {
         val prefs = currentPrefs(context, rule)
         return Snapshot(
             productiveCreditedSeconds = prefs.getLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), 0L),
@@ -119,15 +149,15 @@ object RewardLedger {
         elapsedSeconds: Long
     ): DeepWorkCreditResult {
         val prefs = currentPrefs(context, rule)
-        val current = snapshot(context, rule)
+        val current = localSnapshot(context, rule)
         if (!supportsDeepWorkEarning(rule.type) || sessionId.isBlank()) {
-            return DeepWorkCreditResult(current, 0L)
+            return DeepWorkCreditResult(withRemote(context, rule, current), 0L)
         }
         val processedKey = ruleKey(rule, KEY_DEEP_WORK_PROCESSED_SESSION_IDS)
         val processedSessionIds = prefs.getStringSet(processedKey, emptySet()).orEmpty()
         val rewardSeconds = deepWorkRewardSeconds(elapsedSeconds, rule.rewardSecondsPerProductiveSecond)
         if (sessionId in processedSessionIds || rewardSeconds <= 0L) {
-            return DeepWorkCreditResult(current, 0L)
+            return DeepWorkCreditResult(withRemote(context, rule, current), 0L)
         }
         val issued = current.rewardIssuedSeconds + rewardSeconds
         val updatedProcessedIds = processedSessionIds.toMutableSet().apply { add(sessionId) }
@@ -140,7 +170,7 @@ object RewardLedger {
             .putLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), issued)
             .commit()
         return DeepWorkCreditResult(
-            Snapshot(current.productiveCreditedSeconds, issued, current.rewardConsumedSeconds),
+            withRemote(context, rule, Snapshot(current.productiveCreditedSeconds, issued, current.rewardConsumedSeconds)),
             rewardSeconds
         )
     }
@@ -333,8 +363,11 @@ object RewardLedger {
     @Synchronized
     fun completionProgress(context: Context, rule: EarnItRuleStore.Rule): Map<String, Long> {
         val prefs = currentPrefs(context, rule)
+        // Progress made on other devices counts too, keyed the same way ("web:domain" for sites).
+        val remote = RemoteLedgerStore.counters(context, rule.id).progressSeconds
         return rule.requirements.associate { requirement ->
-            requirement.app.packageName to prefs.getLong(requirementKey(rule, requirement.app.packageName), 0L)
+            val key = requirement.app.packageName
+            key to prefs.getLong(requirementKey(rule, key), 0L) + (remote[key] ?: 0L)
         }
     }
 
@@ -510,6 +543,46 @@ object RewardLedger {
         }
     }
 }
+
+/**
+ * Today's ledger counters from the user's other devices, summed per Rule. Written by
+ * [CloudSyncEngine] after each sync; read on every evaluation, so it is cached in memory.
+ */
+internal object RemoteLedgerStore {
+    private const val PREFS_NAME = "earnit_remote_ledger"
+    private const val KEY_DAY = "day"
+    private const val KEY_COUNTERS = "counters"
+
+    @Volatile private var cache: Pair<String, Map<String, LedgerCounters>>? = null
+
+    fun counters(context: Context, ruleId: String): LedgerCounters {
+        val today = todayLedgerDay()
+        val cached = cache ?: load(context).also { cache = it }
+        if (cached.first != today) return LedgerCounters()
+        return cached.second[ruleId] ?: LedgerCounters()
+    }
+
+    fun save(context: Context, day: String, byRule: Map<String, LedgerCounters>) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_DAY, day)
+            .putString(KEY_COUNTERS, LedgerSync.encodeCounters(byRule))
+            .commit()
+        cache = day to byRule
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        cache = null
+    }
+
+    private fun load(context: Context): Pair<String, Map<String, LedgerCounters>> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_DAY, null).orEmpty() to LedgerSync.decodeCounters(prefs.getString(KEY_COUNTERS, null))
+    }
+}
+
+/** Same day key as RewardLedger's accounting day and the Chrome extension's todayKey(). */
+internal fun todayLedgerDay(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
 
 internal fun deepWorkRewardSeconds(elapsedSeconds: Long, rewardSecondsPerProductiveSecond: Int): Long =
     elapsedSeconds.coerceAtLeast(0L) * rewardSecondsPerProductiveSecond.coerceAtLeast(1) / 10L

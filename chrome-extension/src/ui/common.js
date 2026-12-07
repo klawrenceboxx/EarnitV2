@@ -50,7 +50,7 @@ export function ruleStatus(view) {
         ? { text: `${formatDuration(snapshot.remainingRewardSeconds)} available`, tone: "ok" }
         : { text: snapshot.rewardIssuedSeconds > 0 ? "Out of earned time" : "No time earned yet", tone: "warn" };
     case RuleType.CompleteToUnlock: {
-      const done = rule.requirements.filter((r) => (snapshot.requirementProgressSeconds[r.domain] || 0) >= r.requiredSeconds).length;
+      const done = rule.requirements.filter((r) => (snapshot.requirementProgressSeconds[r.id] || 0) >= r.requiredSeconds).length;
       return done === rule.requirements.length
         ? { text: "Unlocked for today", tone: "ok" }
         : { text: `${done} of ${rule.requirements.length} done`, tone: "warn" };
@@ -64,15 +64,21 @@ export function ruleStatus(view) {
 export function requirementBars(view) {
   const { rule, snapshot } = view;
   return rule.requirements.map((r) => {
-    const got = snapshot.requirementProgressSeconds[r.domain] || 0;
+    const got = snapshot.requirementProgressSeconds[r.id] || 0;
     const pct = Math.min(100, Math.round((got / r.requiredSeconds) * 100));
     return h(
       "div",
       { class: "stack", style: "--c: var(--complete)" },
-      h("div", { class: "row between small" }, h("span", {}, r.domain), h("span", { class: "muted" }, `${formatDuration(Math.min(got, r.requiredSeconds))} / ${formatDuration(r.requiredSeconds)}`)),
+      h("div", { class: "row between small" }, h("span", {}, requirementLabel(r)), h("span", { class: "muted" }, `${formatDuration(Math.min(got, r.requiredSeconds))} / ${formatDuration(r.requiredSeconds)}`)),
       h("div", { class: "bar" }, h("span", { style: `width:${pct}%` }))
     );
   });
+}
+
+/** "leetcode.com", or "Duolingo (phone app)" for a requirement from the phone. */
+export function requirementLabel(r) {
+  if (r.id && !r.id.startsWith("web:")) return r.domain ? `${r.name} (app or ${r.domain})` : `${r.name} (phone app)`;
+  return r.domain;
 }
 
 export function siteLink(domain) {

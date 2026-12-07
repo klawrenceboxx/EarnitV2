@@ -179,6 +179,7 @@ class EarnItAccessibilityService : AccessibilityService() {
 
         val eventAtMillis = System.currentTimeMillis()
         val rules = EarnItRuleStore.getRules(this)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) CloudSync.nudge(this)
         if (browserPageObserver.isSupportedBrowser(foregroundPackage)) {
             val activeRootPackage = rootInActiveWindow?.packageName?.toString()
             if (activeBrowserPackage == null && activeRootPackage != foregroundPackage &&

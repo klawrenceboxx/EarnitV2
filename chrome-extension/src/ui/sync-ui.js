@@ -1,0 +1,98 @@
+// "Sync with your phone" card on the rules page: email one-time code sign-in and status.
+import { send, h } from "./common.js";
+
+const ui = { email: "", code: "", codeSent: false, busy: false, message: null, error: false };
+let lastKey = null;
+
+export function renderSyncCard(root, state, refresh) {
+  const s = state.sync || {};
+  // The page re-renders every second; only rebuild when something visible changed, so typing
+  // into the email or code box is never interrupted.
+  const key = JSON.stringify([s.configured, s.email, s.lastSyncAt, s.lastOutcome, s.lastMessage, ui.codeSent, ui.busy, ui.message, ui.error]);
+  if (key === lastKey && root.childElementCount) return;
+  lastKey = key;
+
+  const rerender = () => {
+    lastKey = null;
+    refresh();
+  };
+  const run = async (fn) => {
+    ui.busy = true;
+    ui.message = null;
+    rerender();
+    try {
+      await fn();
+    } finally {
+      ui.busy = false;
+      rerender();
+    }
+  };
+  const note = ui.message ? h("p", { class: ui.error ? "error small" : "small muted" }, ui.message) : "";
+
+  if (!s.configured) {
+    root.replaceChildren(
+      h("div", { class: "card stack" },
+        h("h3", {}, "Sync with your phone"),
+        h("p", { class: "small muted" }, "Sync isn't switched on in this build yet. Add the Supabase URL and key to src/sync/config.js."))
+    );
+    return;
+  }
+
+  if (s.email) {
+    const last = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString([], { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" }) : "not yet";
+    const problem = s.lastOutcome && s.lastOutcome !== "Synced" ? h("p", { class: "error small" }, s.lastMessage || "The last sync didn't finish.") : "";
+    root.replaceChildren(
+      h("div", { class: "card stack" },
+        h("div", { class: "row between" },
+          h("div", {}, h("h3", {}, "Synced with your phone"), h("p", { class: "small muted" }, `${s.email} · last synced ${last}`)),
+          h("span", { class: "badge type-earn" }, "On")),
+        h("p", { class: "small muted" }, "Rules and today's earned time are shared with the Orloj app on your phone. Time earned there can be spent here, and the other way round. Syncs every minute."),
+        problem,
+        note,
+        h("div", { class: "row" },
+          h("button", { class: "btn secondary small", disabled: ui.busy, onclick: () => run(async () => {
+            const res = await send("syncNow");
+            ui.error = !res?.ok;
+            ui.message = res?.ok ? "Up to date." : res?.report?.message || "Sync didn't finish. Try again.";
+          }) }, ui.busy ? "Syncing…" : "Sync now"),
+          h("button", { class: "btn quiet small", disabled: ui.busy, onclick: () => run(async () => {
+            await send("syncSignOut");
+            Object.assign(ui, { codeSent: false, code: "", error: false, message: "Signed out. Your rules stay in this browser." });
+          }) }, "Sign out")))
+    );
+    return;
+  }
+
+  const emailInput = h("input", { type: "email", placeholder: "you@example.com", value: ui.email, oninput: (e) => (ui.email = e.target.value), disabled: ui.codeSent || ui.busy });
+  const children = [
+    h("h3", {}, "Sync with your phone"),
+    h("p", { class: "small muted" }, "Sign in with the same email you use in the Orloj app on your phone. Your rules and today's earned time will be shared between them."),
+    h("label", { class: "field" }, h("span", {}, "Email"), emailInput),
+  ];
+  if (!ui.codeSent) {
+    children.push(
+      note,
+      h("button", { class: "btn", disabled: ui.busy, onclick: () => run(async () => {
+        const res = await send("syncRequestCode", { email: ui.email });
+        ui.error = !res?.ok;
+        ui.codeSent = Boolean(res?.ok);
+        ui.message = res?.ok ? `We emailed a code to ${ui.email.trim()}.` : res?.error;
+      }) }, ui.busy ? "Sending…" : "Email me a code")
+    );
+  } else {
+    children.push(
+      h("label", { class: "field" }, h("span", {}, "Code from the email"),
+        h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "10", value: ui.code, oninput: (e) => (ui.code = e.target.value), disabled: ui.busy })),
+      note,
+      h("div", { class: "row" },
+        h("button", { class: "btn grow", disabled: ui.busy, onclick: () => run(async () => {
+          const res = await send("syncVerifyCode", { email: ui.email, code: ui.code });
+          ui.error = !res?.ok;
+          if (res?.ok) Object.assign(ui, { codeSent: false, code: "", message: res.report?.outcome === "Synced" ? "Signed in and synced." : res.report?.message || "Signed in." });
+          else ui.message = res?.error;
+        }) }, ui.busy ? "Checking…" : "Sign in"),
+        h("button", { class: "btn quiet", disabled: ui.busy, onclick: () => { Object.assign(ui, { codeSent: false, code: "", message: null }); rerender(); } }, "Use a different email"))
+    );
+  }
+  root.replaceChildren(h("div", { class: "card stack" }, ...children));
+}

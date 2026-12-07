@@ -39,7 +39,10 @@ async function render() {
             h("div", { style: "text-align:right" }, h("div", { class: "muted small" }, "Focus time today"), h("div", { class: "big-number" }, formatDuration(snapshot.productiveCreditedSeconds)))
           ),
           h("p", { class: "small muted" }, "Earn on:"),
-          h("div", { class: "chips" }, rule.earnDomains.map(siteLink))
+          h("div", { class: "chips" }, (primary.effectiveEarnDomains || rule.earnDomains).map(siteLink)),
+          (rule.phoneApps?.earn || []).length
+            ? h("p", { class: "small muted" }, `Time earned on your phone (${rule.phoneApps.earn.map((a) => a.name).join(", ")}) counts here too.`)
+            : ""
         )
       );
       break;
@@ -50,7 +53,7 @@ async function render() {
         h("div", { class: "card stack" },
           h("div", { class: "row" }, typeIcon(rule.type), h("div", { class: "grow" }, h("h3", {}, ruleTitle(rule))), typeBadge(rule.type)),
           ...requirementBars(primary),
-          h("div", { class: "chips" }, rule.requirements.map((r) => siteLink(r.domain)))
+          h("div", { class: "chips" }, rule.requirements.filter((r) => r.domain).map((r) => siteLink(r.domain)))
         )
       );
       break;

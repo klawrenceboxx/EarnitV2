@@ -1,6 +1,7 @@
-import { send, h, typeIcon, typeBadge, ruleStatus, ruleTitle, scheduleLabel, ratioLabel, RULE_TYPE_META, RuleType } from "./common.js";
+import { send, h, typeIcon, typeBadge, ruleStatus, ruleTitle, scheduleLabel, ratioLabel, requirementLabel, RULE_TYPE_META, RuleType } from "./common.js";
 import { ALLOWED_RATIOS } from "../core/rules.js";
 import { renderStrictCard } from "./strict-ui.js";
+import { renderSyncCard } from "./sync-ui.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -24,6 +25,7 @@ $("form").addEventListener("submit", save);
 async function renderList() {
   const state = await send("getState");
   renderStrictCard($("strict"), state, renderList);
+  renderSyncCard($("sync"), state, renderList);
   const list = $("list");
   list.replaceChildren();
   if (state.rules.length === 0) {
@@ -35,13 +37,17 @@ async function renderList() {
     const st = ruleStatus(view);
     const toggle = h("input", { type: "checkbox", checked: rule.enabled, disabled: view.locked, onchange: (e) => send("setEnabled", { id: rule.id, enabled: e.target.checked }).then(renderList) });
     let detail;
-    if (rule.type === RuleType.EarnRewardTime) detail = `Earn on ${rule.earnDomains.join(", ")} · ${ratioLabel(rule)}`;
-    else if (rule.type === RuleType.CompleteToUnlock) detail = rule.requirements.map((r) => `${Math.round(r.requiredSeconds / 60)} min on ${r.domain}`).join(", ") + (rule.requiresDailyCommitment ? " · daily commitment" : "");
+    const phoneEarn = rule.phoneApps?.earn || [];
+    if (rule.type === RuleType.EarnRewardTime) detail = `Earn on ${[...view.effectiveEarnDomains, ...phoneEarn.map((a) => `${a.name} app (phone)`)].join(", ")} · ${ratioLabel(rule)}`;
+    else if (rule.type === RuleType.CompleteToUnlock) detail = rule.requirements.map((r) => `${Math.round(r.requiredSeconds / 60)} min on ${requirementLabel(r)}`).join(", ") + (rule.requiresDailyCommitment ? " · daily commitment" : "");
     else detail = "Hard block";
     list.append(
       h("div", { class: `card stack status-${st.tone}` },
         h("div", { class: "row" }, typeIcon(rule.type), h("div", { class: "grow" }, h("h3", {}, ruleTitle(rule)), h("p", { class: "small muted" }, st.text)), h("label", { class: "switch", title: "On/off" }, toggle, h("span"))),
-        h("p", { class: "small" }, h("span", { class: "muted" }, "Blocks: "), rule.blockedDomains.join(", ")),
+        h("p", { class: "small" }, h("span", { class: "muted" }, "Blocks: "), view.effectiveBlockedDomains.join(", ") || "nothing in Chrome"),
+        (rule.phoneApps?.blocked || []).length
+          ? h("p", { class: "small muted" }, `On your phone: ${rule.phoneApps.blocked.map((a) => a.name).join(", ")}`)
+          : "",
         h("p", { class: "small" }, h("span", { class: "muted" }, detail)),
         h("p", { class: "small muted" }, scheduleLabel(rule)),
         h("div", { class: "row" }, typeBadge(rule.type), h("span", { class: "grow" }),
@@ -74,13 +80,18 @@ async function confirmDelete(rule, button) {
 function openEditor(rule) {
   draft = rule
     ? structuredClone(rule)
-    : { type: RuleType.EarnRewardTime, name: "", blockedDomains: [], earnDomains: [], rewardSecondsPerProductiveSecond: 2, requirements: [{ domain: "", requiredSeconds: 15 * 60 }], activeDays: [1, 2, 3, 4, 5, 6, 7], timeWindows: [{ startMinute: 0, endMinute: 1440 }], requiresDailyCommitment: false, enabled: true };
+    : { type: RuleType.EarnRewardTime, name: "", blockedDomains: [], earnDomains: [], phoneApps: { earn: [], blocked: [] }, rewardSecondsPerProductiveSecond: 2, requirements: [{ domain: "", requiredSeconds: 15 * 60 }], activeDays: [1, 2, 3, 4, 5, 6, 7], timeWindows: [{ startMinute: 0, endMinute: 1440 }], requiresDailyCommitment: false, enabled: true };
   if (draft.requirements.length === 0) draft.requirements.push({ domain: "", requiredSeconds: 15 * 60 });
   $("editor-title").textContent = rule ? "Edit rule" : "New rule";
   $("name").value = draft.name || "";
   $("blocked").value = draft.blockedDomains.join(", ");
   $("earn").value = draft.earnDomains.join(", ");
   $("commit").checked = draft.requiresDailyCommitment;
+  const phone = draft.phoneApps || { earn: [], blocked: [] };
+  $("phone-blocked").textContent = phone.blocked.length ? `Also blocked on your phone: ${phone.blocked.map((a) => a.name).join(", ")}. Edit those in the phone app.` : "";
+  $("phone-blocked").classList.toggle("hidden", !phone.blocked.length);
+  $("phone-earn").textContent = phone.earn.length ? `Also earns on your phone: ${phone.earn.map((a) => a.name).join(", ")}.` : "";
+  $("phone-earn").classList.toggle("hidden", !phone.earn.length);
   const w = draft.timeWindows[0];
   const allDay = w.startMinute === 0 && w.endMinute === 1440;
   $("allday").checked = allDay;
@@ -116,7 +127,11 @@ function renderDays() {
 
 function renderReqs() {
   $("reqs").replaceChildren(...draft.requirements.map((r, i) => {
-    const domain = h("input", { type: "text", placeholder: "duolingo.com", value: r.domain, oninput: (e) => (r.domain = e.target.value) });
+    // A requirement from the phone (an app) keeps its id; only its minutes can change here.
+    const fromPhone = r.id && !r.id.startsWith("web:");
+    const domain = fromPhone
+      ? h("span", { class: "small" }, requirementLabel(r))
+      : h("input", { type: "text", placeholder: "duolingo.com", value: r.domain || "", oninput: (e) => { r.domain = e.target.value; r.id = null; } });
     const mins = h("input", { type: "number", min: "1", max: "600", value: String(Math.round(r.requiredSeconds / 60)), oninput: (e) => (r.requiredSeconds = Math.max(1, Number(e.target.value) || 0) * 60), title: "minutes" });
     const remove = h("button", { type: "button", class: "btn quiet small", onclick: () => { draft.requirements.splice(i, 1); renderReqs(); } }, "Remove");
     return h("div", { class: "req-row" }, domain, h("div", { class: "row" }, mins, h("span", { class: "muted small" }, "min")), remove);

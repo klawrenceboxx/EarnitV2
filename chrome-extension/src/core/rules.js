@@ -75,6 +75,70 @@ export function normalizeDomainList(list) {
   return [...new Set((list || []).map(normalizeDomain).filter(Boolean))].sort();
 }
 
+// ---------- Phone apps (shared rules) ----------
+
+/** Synced rule entries whose id starts with this are websites; anything else is a phone app id. */
+export const WEB_ID_PREFIX = "web:";
+
+/**
+ * Web equivalents of common Android apps, so a rule made on the phone ("block Instagram",
+ * "earn with Duolingo") also works in Chrome without re-entering anything.
+ */
+export const APP_WEB_DOMAINS = Object.freeze({
+  "com.instagram.android": "instagram.com",
+  "com.instagram.barcelona": "threads.net",
+  "com.google.android.youtube": "youtube.com",
+  "com.zhiliaoapp.musically": "tiktok.com",
+  "com.ss.android.ugc.trill": "tiktok.com",
+  "com.facebook.katana": "facebook.com",
+  "com.twitter.android": "x.com",
+  "com.reddit.frontpage": "reddit.com",
+  "com.snapchat.android": "snapchat.com",
+  "com.netflix.mediaclient": "netflix.com",
+  "tv.twitch.android.app": "twitch.tv",
+  "com.pinterest": "pinterest.com",
+  "com.linkedin.android": "linkedin.com",
+  "com.discord": "discord.com",
+  "com.tumblr": "tumblr.com",
+  "com.duolingo": "duolingo.com",
+  "org.lichess.mobileV2": "lichess.org",
+  "org.lichess.mobileapp": "lichess.org",
+  "com.chess": "chess.com",
+  "org.khanacademy.android": "khanacademy.org",
+  "notion.id": "notion.so",
+  "com.google.android.apps.docs.editors.docs": "docs.google.com",
+  "com.github.android": "github.com",
+  "com.leetcode.app": "leetcode.com",
+});
+
+export function webDomainForApp(appId) {
+  return APP_WEB_DOMAINS[appId] || null;
+}
+
+export function isWebId(id) {
+  return typeof id === "string" && id.startsWith(WEB_ID_PREFIX);
+}
+
+function cleanApps(list) {
+  const seen = new Set();
+  return (list || [])
+    .filter((a) => a && typeof a.id === "string" && a.id.trim() && !isWebId(a.id))
+    .map((a) => ({ id: a.id.trim(), name: String(a.name || a.id).slice(0, 80) }))
+    .filter((a) => (seen.has(a.id) ? false : seen.add(a.id)));
+}
+
+/** Sites a rule blocks in Chrome: its own sites plus the web versions of its phone apps. */
+export function effectiveBlockedDomains(rule) {
+  const fromApps = (rule.phoneApps?.blocked || []).map((a) => webDomainForApp(a.id)).filter(Boolean);
+  return [...new Set([...rule.blockedDomains, ...fromApps])].sort();
+}
+
+/** Sites that earn time in Chrome: its own sites plus the web versions of its phone earn apps. */
+export function effectiveEarnDomains(rule) {
+  const fromApps = (rule.phoneApps?.earn || []).map((a) => webDomainForApp(a.id)).filter(Boolean);
+  return [...new Set([...rule.earnDomains, ...fromApps])].sort();
+}
+
 // ---------- Rules (EarnItRuleStore.kt) ----------
 
 export function newRuleId() {
@@ -100,9 +164,10 @@ export function makeRule(partial = {}) {
     rewardSecondsPerProductiveSecond: ALLOWED_RATIOS.includes(partial.rewardSecondsPerProductiveSecond)
       ? partial.rewardSecondsPerProductiveSecond
       : 2,
-    requirements: (partial.requirements || [])
-      .map((r) => ({ domain: normalizeDomain(r.domain), requiredSeconds: Math.max(0, Math.round(r.requiredSeconds || 0)) }))
-      .filter((r) => r.domain && r.requiredSeconds > 0),
+    // Phone apps from a synced rule. Chrome can't see them but keeps them so the rule
+    // round-trips unchanged, and gates/earns on their web versions (APP_WEB_DOMAINS).
+    phoneApps: { earn: cleanApps(partial.phoneApps?.earn), blocked: cleanApps(partial.phoneApps?.blocked) },
+    requirements: normalizeRequirements(partial.requirements),
     activeDays: [...new Set((partial.activeDays || ALL_DAYS).filter((d) => d >= 1 && d <= 7))].sort(),
     timeWindows: normalizeTimeWindows(partial.timeWindows || [{ startMinute: 0, endMinute: 1440 }]),
     requiresDailyCommitment: Boolean(partial.requiresDailyCommitment) && partial.type === RuleType.CompleteToUnlock,
@@ -110,6 +175,26 @@ export function makeRule(partial = {}) {
     lastActivatedAtMillis: partial.lastActivatedAtMillis || 0,
   };
   return rule;
+}
+
+/**
+ * Requirements carry an id shared with the phone: "web:<domain>" for a site, the Android
+ * package name for a phone app. Progress is keyed by that id on every device.
+ * A phone-app requirement also counts time on its web version when one is known.
+ */
+export function normalizeRequirements(list) {
+  const seen = new Set();
+  return (list || [])
+    .map((r) => {
+      const requiredSeconds = Math.max(0, Math.round(r.requiredSeconds || 0));
+      if (r.id && !isWebId(r.id)) {
+        const domain = normalizeDomain(r.domain) || webDomainForApp(r.id);
+        return { id: r.id, name: String(r.name || r.id).slice(0, 80), domain, requiredSeconds };
+      }
+      const domain = normalizeDomain(r.domain) || normalizeDomain(isWebId(r.id) ? r.id.slice(WEB_ID_PREFIX.length) : null);
+      return domain ? { id: WEB_ID_PREFIX + domain, name: domain, domain, requiredSeconds } : null;
+    })
+    .filter((r) => r && r.requiredSeconds > 0 && (seen.has(r.id) ? false : seen.add(r.id)));
 }
 
 export function normalizeTimeWindows(windows) {
@@ -152,15 +237,15 @@ export function minuteOfDay(date) {
 }
 
 export function blockedDomainFor(rule, host) {
-  return rule.blockedDomains.find((d) => domainMatches(d, host)) || null;
+  return effectiveBlockedDomains(rule).find((d) => domainMatches(d, host)) || null;
 }
 
 export function earnDomainFor(rule, host) {
-  return rule.earnDomains.find((d) => domainMatches(d, host)) || null;
+  return effectiveEarnDomains(rule).find((d) => domainMatches(d, host)) || null;
 }
 
 export function requirementFor(rule, host) {
-  return rule.requirements.find((r) => domainMatches(r.domain, host)) || null;
+  return rule.requirements.find((r) => r.domain && domainMatches(r.domain, host)) || null;
 }
 
 // ---------- Evaluation (RuleAccessEvaluator.kt) ----------
@@ -168,12 +253,12 @@ export function requirementFor(rule, host) {
 export function requirementsComplete(rule, progressSeconds) {
   return (
     rule.requirements.length > 0 &&
-    rule.requirements.every((r) => (progressSeconds[r.domain] || 0) >= r.requiredSeconds)
+    rule.requirements.every((r) => (progressSeconds[r.id] || 0) >= r.requiredSeconds)
   );
 }
 
 export function evaluateRule(rule, day, minute, state) {
-  if (!rule.enabled || rule.blockedDomains.length === 0) return null;
+  if (!rule.enabled || effectiveBlockedDomains(rule).length === 0) return null;
   const active = isActiveAt(rule, day, minute);
   switch (rule.type) {
     case RuleType.ScheduledBlock:
@@ -232,12 +317,12 @@ export function todayKey(date = new Date()) {
 export function ruleSignature(rule) {
   return [
     rule.type,
-    rule.earnDomains.join(","),
-    rule.blockedDomains.join(","),
+    effectiveEarnDomains(rule).join(","),
+    effectiveBlockedDomains(rule).join(","),
     rule.rewardSecondsPerProductiveSecond,
     rule.activeDays.join(","),
     rule.timeWindows.map((w) => `${w.startMinute}-${w.endMinute}`).join(","),
-    rule.requirements.map((r) => `${r.domain}:${r.requiredSeconds}`).join(","),
+    rule.requirements.map((r) => `${r.id}:${r.requiredSeconds}`).join(","),
   ].join("|");
 }
 
@@ -271,28 +356,49 @@ export function rewardIssuedSeconds(entry, rule) {
   return Math.floor((entry.productiveCreditedSeconds * ratio) / 10) + (entry.bonusIssuedSeconds || 0);
 }
 
-export function snapshot(entry, rule) {
-  const issued = rewardIssuedSeconds(entry, rule);
-  const remaining = Math.max(0, issued - entry.rewardConsumedSeconds);
+/** This browser's own counters for a rule today, as pushed to the shared ledger. */
+export function localCounters(entry, rule) {
+  return {
+    issued: rewardIssuedSeconds(entry, rule),
+    consumed: entry.rewardConsumedSeconds,
+    progress: { ...entry.requirementProgressSeconds },
+  };
+}
+
+/**
+ * Balance for a rule: this browser's entry plus `remote`, the summed counters of the user's
+ * other devices for the same rule and day ({ issued, consumed, progress }).
+ */
+export function snapshot(entry, rule, remote = null) {
+  const issued = rewardIssuedSeconds(entry, rule) + (remote?.issued || 0);
+  const consumed = entry.rewardConsumedSeconds + (remote?.consumed || 0);
+  const progress = { ...entry.requirementProgressSeconds };
+  for (const [k, v] of Object.entries(remote?.progress || {})) progress[k] = (progress[k] || 0) + v;
   return {
     productiveCreditedSeconds: entry.productiveCreditedSeconds,
     rewardIssuedSeconds: issued,
-    rewardConsumedSeconds: entry.rewardConsumedSeconds,
-    remainingRewardSeconds: remaining,
-    requirementProgressSeconds: { ...entry.requirementProgressSeconds },
+    rewardConsumedSeconds: consumed,
+    remainingRewardSeconds: Math.max(0, issued - consumed),
+    requirementProgressSeconds: progress,
   };
+}
+
+/** Other devices' counters for `rule` on `dayKey`, from the synced remote ledger. */
+export function remoteFor(remoteLedger, rule, dayKey) {
+  if (!remoteLedger || remoteLedger.day !== dayKey) return null;
+  return remoteLedger.rules?.[rule.id] || null;
 }
 
 export function creditProductive(entry, seconds) {
   entry.productiveCreditedSeconds += Math.max(0, seconds);
 }
 
-export function creditRequirement(entry, domain, seconds) {
-  entry.requirementProgressSeconds[domain] = (entry.requirementProgressSeconds[domain] || 0) + Math.max(0, seconds);
+export function creditRequirement(entry, requirementId, seconds) {
+  entry.requirementProgressSeconds[requirementId] = (entry.requirementProgressSeconds[requirementId] || 0) + Math.max(0, seconds);
 }
 
-export function consumeReward(entry, rule, seconds) {
-  const remaining = snapshot(entry, rule).remainingRewardSeconds;
+export function consumeReward(entry, rule, seconds, remote = null) {
+  const remaining = snapshot(entry, rule, remote).remainingRewardSeconds;
   const take = Math.min(Math.max(0, seconds), remaining);
   entry.rewardConsumedSeconds += take;
   return take;
@@ -316,6 +422,7 @@ export function applyActivity({
   now = new Date(),
   pausedRuleIds = new Set(),
   commitments = {},
+  remoteLedger = null,
 }) {
   const day = orlojDay(now);
   const minute = minuteOfDay(now);
@@ -330,23 +437,23 @@ export function applyActivity({
     }
     if (rule.type === RuleType.CompleteToUnlock) {
       const req = requirementFor(rule, host);
-      if (req) creditRequirement(entry, req.domain, earnSeconds);
+      if (req) creditRequirement(entry, req.id, earnSeconds);
     }
   }
 
-  const state = runtimeStateFor(ledger, dayKey, commitments);
+  const state = runtimeStateFor(ledger, dayKey, commitments, remoteLedger);
   let result = evaluateHost(live, host, day, minute, state);
   if (result.allowed && result.spendRule) {
     const entry = currentEntry(ledger, result.spendRule, dayKey);
-    consumeReward(entry, result.spendRule, seconds);
+    consumeReward(entry, result.spendRule, seconds, remoteFor(remoteLedger, result.spendRule, dayKey));
     result = evaluateHost(live, host, day, minute, state);
   }
   return result;
 }
 
-export function runtimeStateFor(ledger, dayKey, commitments = {}) {
+export function runtimeStateFor(ledger, dayKey, commitments = {}, remoteLedger = null) {
   return (rule) => {
-    const snap = snapshot(currentEntry(ledger, rule, dayKey), rule);
+    const snap = snapshot(currentEntry(ledger, rule, dayKey), rule, remoteFor(remoteLedger, rule, dayKey));
     return {
       remainingRewardSeconds: snap.remainingRewardSeconds,
       requirementProgressSeconds: snap.requirementProgressSeconds,
@@ -397,9 +504,10 @@ export function scheduleLabel(rule) {
 
 export function ruleTitle(rule) {
   if (rule.name) return rule.name;
-  const n = rule.blockedDomains.length;
-  if (n === 1) return rule.blockedDomains[0];
-  return `${n} sites`;
+  const apps = rule.phoneApps?.blocked || [];
+  const items = [...rule.blockedDomains, ...apps.filter((a) => !rule.blockedDomains.includes(webDomainForApp(a.id))).map((a) => a.name)];
+  if (items.length === 1) return items[0];
+  return apps.length ? `${items.length} sites and apps` : `${items.length} sites`;
 }
 
 export const RULE_TYPE_META = {

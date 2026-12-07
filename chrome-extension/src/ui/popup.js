@@ -14,8 +14,8 @@ async function render() {
     const verdict = await send("check", { url: tab.url });
     const host = new URL(tab.url).hostname.replace(/^www\./, "");
     const earning = state.rules.some((v) => v.rule.enabled && v.activeNow && !v.pausedUntil &&
-      ((v.rule.type === RuleType.EarnRewardTime && v.rule.earnDomains.some((d) => host === d || host.endsWith("." + d))) ||
-       (v.rule.type === RuleType.CompleteToUnlock && v.rule.requirements.some((r) => host === r.domain || host.endsWith("." + r.domain)))));
+      ((v.rule.type === RuleType.EarnRewardTime && v.effectiveEarnDomains.some((d) => host === d || host.endsWith("." + d))) ||
+       (v.rule.type === RuleType.CompleteToUnlock && v.rule.requirements.some((r) => r.domain && (host === r.domain || host.endsWith("." + r.domain))))));
     let line;
     if (earning) line = h("span", { class: "badge type-earn" }, "Earning while you're here");
     else if (verdict?.remainingSeconds != null) line = h("span", { class: "badge type-warn" }, `Spending · ${formatDuration(verdict.remainingSeconds)} left`);
@@ -46,6 +46,10 @@ async function render() {
     );
     if (view.rule.type === RuleType.CompleteToUnlock && view.rule.enabled && view.activeNow) card.append(...requirementBars(view));
     list.append(card);
+  }
+  if (state.sync?.email) {
+    const at = state.sync.lastSyncAt ? new Date(state.sync.lastSyncAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "not yet";
+    list.append(h("p", { class: "small muted" }, `Synced with your phone · last ${at}`));
   }
   if (state.commitmentToday) {
     list.append(h("div", { class: "card stack" }, h("p", { class: "small muted" }, "Today's commitment"), h("p", {}, state.commitmentToday.text)));

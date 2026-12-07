@@ -12,8 +12,15 @@ import {
   orlojDay,
   minuteOfDay,
   isActiveAt,
+  remoteFor,
+  effectiveBlockedDomains,
+  effectiveEarnDomains,
 } from "./core/rules.js";
 import * as Strict from "./core/strict.js";
+import { isValidEmail } from "./core/sync.js";
+import { createSync, emptySyncState } from "./sync/engine.js";
+import { SupabaseBackend, SyncError } from "./sync/supabase.js";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./sync/config.js";
 
 const BLOCKED_PAGE = chrome.runtime.getURL("src/ui/blocked.html");
 const STRICT_PAGE = chrome.runtime.getURL("src/ui/strict.html");
@@ -27,6 +34,8 @@ const DEFAULT_STATE = {
   blockedAttempts: {},
   onboarded: false,
   strict: Strict.inactive(),
+  sync: emptySyncState(), // account session, rule journal, device id
+  remoteLedger: null, // other devices' earned/spent time today: { day, rules: { id: { issued, consumed, progress } } }
 };
 
 // ---------- Storage, serialised so concurrent ticks never overwrite each other ----------
@@ -34,7 +43,7 @@ const DEFAULT_STATE = {
 let queue = Promise.resolve();
 function withState(fn) {
   const run = queue.then(async () => {
-    const state = { ...DEFAULT_STATE, ...(await chrome.storage.local.get(Object.keys(DEFAULT_STATE))) };
+    const state = { ...structuredClone(DEFAULT_STATE), ...(await chrome.storage.local.get(Object.keys(DEFAULT_STATE))) };
     const now = Date.now();
     let pausesChanged = false;
     for (const [id, until] of Object.entries(state.pauses)) {
@@ -73,7 +82,7 @@ function evaluateUrl(state, url, now = new Date()) {
   const host = hostFromUrl(url);
   if (!host) return { host: null, allowed: true };
   const live = state.rules.filter((r) => r.enabled && !state.pauses[r.id]);
-  const rs = runtimeStateFor(state.ledger, todayKey(now), state.commitments);
+  const rs = runtimeStateFor(state.ledger, todayKey(now), state.commitments, state.remoteLedger);
   const result = evaluateHost(live, host, orlojDay(now), minuteOfDay(now), rs);
   return { host, ...result, runtime: rs };
 }
@@ -165,13 +174,32 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 // When rules change, pauses end, or reward runs out elsewhere, re-check every open tab.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.rules || changes.pauses || changes.strict) recheckAllTabs();
+  if (changes.rules || changes.pauses || changes.strict || changes.remoteLedger) recheckAllTabs();
 });
 
 chrome.alarms.create("orloj-recheck", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "orloj-recheck") recheckAllTabs();
+  if (alarm.name === "orloj-recheck") {
+    recheckAllTabs();
+    syncIfSignedIn();
+  }
 });
+
+// ---------- Sync with the phone (and other browsers) ----------
+
+const sync = createSync({ withState, backend: new SupabaseBackend(SUPABASE_URL, SUPABASE_ANON_KEY) });
+
+async function syncIfSignedIn() {
+  const signedIn = await withState((state) => ({ result: Boolean(state.sync.session) }));
+  if (signedIn) return sync.syncNow();
+}
+
+let syncTimer = null;
+/** Sync shortly after a local rule change, so the phone sees it within seconds. */
+function syncSoon() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncIfSignedIn().catch(() => {}), 1500);
+}
 
 async function recheckAllTabs() {
   const tabs = await chrome.tabs.query({});
@@ -198,7 +226,7 @@ const handlers = {
         seconds,
         earnSeconds,
       });
-      const enriched = { ...result, host, runtime: runtimeStateFor(state.ledger, todayKey(), state.commitments) };
+      const enriched = { ...result, host, runtime: runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger) };
       return { result: summarise(state, url, enriched), save: ["ledger"] };
     });
     if (!out.allowed && tabId != null) {
@@ -246,6 +274,7 @@ const handlers = {
           strict: state.strict,
           strictProtecting: Strict.isProtecting(state.strict),
           incognitoAllowed: await chrome.extension.isAllowedIncognitoAccess(),
+          sync: syncSummary(state),
         },
       };
     });
@@ -254,8 +283,10 @@ const handlers = {
   async saveRule({ rule }) {
     return withState((state) => {
       const clean = makeRule(rule);
-      if (clean.blockedDomains.length === 0) return { result: { ok: false, error: "Add at least one site to block." } };
-      if (clean.type === RuleType.EarnRewardTime && clean.earnDomains.length === 0) {
+      if (clean.blockedDomains.length === 0 && clean.phoneApps.blocked.length === 0) {
+        return { result: { ok: false, error: "Add at least one site to block." } };
+      }
+      if (clean.type === RuleType.EarnRewardTime && clean.earnDomains.length === 0 && clean.phoneApps.earn.length === 0) {
         return { result: { ok: false, error: "Add at least one site that earns time." } };
       }
       if (clean.type === RuleType.CompleteToUnlock && clean.requirements.length === 0) {
@@ -268,6 +299,7 @@ const handlers = {
       if (i >= 0) state.rules[i] = { ...clean, createdAtMillis: state.rules[i].createdAtMillis };
       else state.rules.push({ ...clean, lastActivatedAtMillis: Date.now() });
       state.onboarded = true;
+      syncSoon();
       return { result: { ok: true, rule: clean }, save: ["rules", "onboarded"] };
     });
   },
@@ -279,6 +311,7 @@ const handlers = {
       state.rules = state.rules.filter((r) => r.id !== id);
       delete state.ledger[id];
       delete state.pauses[id];
+      syncSoon();
       return { result: { ok: true }, save: ["rules", "ledger", "pauses"] };
     });
   },
@@ -354,6 +387,52 @@ const handlers = {
 
 const LOCKED = "Strict Mode is on, so this rule is locked until it ends.";
 
+function syncSummary(state) {
+  return {
+    configured: Boolean(SUPABASE_URL && SUPABASE_ANON_KEY),
+    email: state.sync.session?.email || null,
+    lastSyncAt: state.sync.lastSyncAt || 0,
+    lastOutcome: state.sync.lastOutcome,
+    lastMessage: state.sync.lastMessage,
+  };
+}
+
+function syncFailure(e) {
+  return { ok: false, error: e instanceof SyncError ? e.message : "Something went wrong. Try again." };
+}
+
+Object.assign(handlers, {
+  async syncRequestCode({ email }) {
+    if (!isValidEmail(email)) return { ok: false, error: "Enter a valid email address." };
+    try {
+      await sync.requestCode(email);
+      return { ok: true };
+    } catch (e) {
+      return syncFailure(e);
+    }
+  },
+
+  async syncVerifyCode({ email, code }) {
+    if (!/^\d{6,10}$/.test(String(code || "").trim())) return { ok: false, error: "Enter the code from the email." };
+    try {
+      const report = await sync.verifyCode(email, code);
+      return { ok: true, report };
+    } catch (e) {
+      return syncFailure(e?.kind === "unauthorized" ? new SyncError("rejected", "That code didn't work. Request a new one.") : e);
+    }
+  },
+
+  async syncNow() {
+    const report = await sync.syncNow();
+    return { ok: report.outcome === "Synced", report };
+  },
+
+  async syncSignOut() {
+    await sync.signOut();
+    return { ok: true };
+  },
+});
+
 function strictStep(fn) {
   return withState((state) => {
     state.strict = fn(state.strict);
@@ -362,11 +441,11 @@ function strictStep(fn) {
 }
 
 function ctx(state) {
-  return { rules: state.rules, ledger: state.ledger, pausedRuleIds: pausedIds(state), commitments: state.commitments };
+  return { rules: state.rules, ledger: state.ledger, pausedRuleIds: pausedIds(state), commitments: state.commitments, remoteLedger: state.remoteLedger };
 }
 
 function ruleView(state, rule, dayKey) {
-  const snap = snapshot(currentEntry(state.ledger, rule, dayKey), rule);
+  const snap = snapshot(currentEntry(state.ledger, rule, dayKey), rule, remoteFor(state.remoteLedger, rule, dayKey));
   const now = new Date();
   return {
     rule,
@@ -374,6 +453,8 @@ function ruleView(state, rule, dayKey) {
     pausedUntil: state.pauses[rule.id] || null,
     locked: Strict.isRuleProtected(state.strict, rule, state.pauses),
     activeNow: isActiveAt(rule, orlojDay(now), minuteOfDay(now)),
+    effectiveBlockedDomains: effectiveBlockedDomains(rule),
+    effectiveEarnDomains: effectiveEarnDomains(rule),
   };
 }
 

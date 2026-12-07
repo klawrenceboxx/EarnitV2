@@ -27,6 +27,7 @@
       <h2>Welcome to Orloj</h2>
       <p class="muted">Distracting sites stay closed until you earn them. Make a rule: choose the sites to gate, then what unlocks them. Time only counts while a tab is in front and your window is focused.</p>
     </section>
+    <section id="sync"></section>
     <section id="strict"></section>
     <section id="list" class="stack"></section>
     <p class="muted small" id="footer"></p>
@@ -38,11 +39,13 @@
       <div class="segmented" id="types"></div>
       <label class="field"><span>Name (optional)</span><input type="text" id="name" placeholder="e.g. Social media" maxlength="60" /></label>
       <label class="field"><span>Sites to block</span><textarea id="blocked" placeholder="instagram.com, tiktok.com, youtube.com"></textarea></label>
+      <p class="small muted hidden" id="phone-blocked"></p>
       <div class="chips" id="blocked-presets"></div>
 
       <div id="earn-section" class="stack">
         <label class="field"><span>Sites that earn time</span><textarea id="earn" placeholder="duolingo.com, notion.so, docs.google.com"></textarea></label>
         <div class="chips" id="earn-presets"></div>
+        <p class="small muted hidden" id="phone-earn"></p>
         <div class="field"><span class="muted small" style="font-weight:600">Exchange rate: 10 min of focus earns…</span>
           <div class="chips" id="ratios" style="margin-top:6px"></div></div>
       </div>

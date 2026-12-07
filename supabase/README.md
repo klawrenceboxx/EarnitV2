@@ -54,3 +54,13 @@ Submit text-only and screenshot reports, then confirm:
 - airplane mode produces a local queued report, and reconnecting lets WorkManager deliver it.
 
 The function never persists a raw IP address. It hashes a server-observed address together with a secret salt and the anonymous installation ID for an hourly abuse-control key.
+
+## Cloud Sync
+
+Opt-in sync of Rules and earned time between the phone and the Chrome extension uses the same project. Contract and merge rules: `docs/CLOUD_SYNC.md`.
+
+1. `npx supabase db push` applies `202612070001_cloud_sync.sql` (the `sync_records` and `reward_ledger` tables, row-level security, and the newest-write triggers).
+2. Dashboard → Authentication → Email Templates → Magic Link: add `{{ .Token }}` so the sign-in email shows the code.
+3. Android reuses `FEEDBACK_SUPABASE_URL` and `FEEDBACK_SUPABASE_ANON_KEY`. The Chrome extension needs the same two values in `chrome-extension/src/sync/config.js`.
+
+Verify with the phone and Chrome signed in to the same email: create a Rule on one, tap Sync now on both, and confirm it appears on the other; earn time on the phone and confirm the Chrome rules page shows it within a minute. With a second account, confirm `select` on both tables returns only that account's rows.

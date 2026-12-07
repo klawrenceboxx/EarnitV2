@@ -27,6 +27,18 @@ no editing, pausing, switching off or deleting (new rules can still be added). C
 redirected so Orloj can't be disabled from there. Turning it off early means starting the countdown and
 confirming once it reaches zero.
 
+**Sync with your phone** (v0.3): on the rules page, sign in with the same email as the Orloj app on
+your Android phone (Settings → Cloud Sync). Rules and today's earned time are then shared:
+
+- A rule made on the phone shows up here. Its phone apps are kept and, for common apps, enforced on
+  their websites too (Instagram → instagram.com, YouTube → youtube.com, Duolingo → duolingo.com; see
+  `APP_WEB_DOMAINS` in `src/core/rules.js`). Sites added here are kept on the phone.
+- Time earned on the phone can be spent here, and the other way round. Complete-to-Unlock progress
+  adds up across devices (Lichess on the phone + lichess.org here count toward the same target).
+- Syncs every minute and right after a rule changes. On/off, pauses and Strict Mode stay per device;
+  while Strict Mode locks a rule, edits or deletes from the other device don't apply to it.
+- Needs the Supabase URL and publishable key in `src/sync/config.js`. Contract: `docs/CLOUD_SYNC.md`.
+
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).
 - Balances reset at midnight and whenever a rule's sites, rate or schedule change (`RewardLedger.signature`).
@@ -46,13 +58,16 @@ Web-specific choices:
 manifest.json          MV3 manifest
 src/core/rules.js      Pure rule engine + ledger (no chrome.* calls; port of the Kotlin logic)
 src/core/strict.js     Pure Strict Mode lifecycle
+src/core/sync.js       Pure sync parts: rule payload codec, merge planner, shared ledger sums
+src/sync/              Supabase client, sync pass, config (URL + publishable key)
 src/background.js      Service worker: state, gating, message API
 src/content.js         Heartbeat on each page + remaining-time pill
 src/ui/                Popup, rules page (options), blocked page
 test/                  Node tests for the engine and Strict Mode
 ```
 
-State lives in `chrome.storage.local` under `rules`, `ledger`, `pauses`, `commitments`, `blockedAttempts`, `strict`.
+State lives in `chrome.storage.local` under `rules`, `ledger`, `pauses`, `commitments`, `blockedAttempts`, `strict`,
+`sync` (account, rule journal, device id) and `remoteLedger` (other devices' time today).
 Rule JSON keeps Android's field names (`type`, `blockedDomains`, `rewardSecondsPerProductiveSecond`,
 `activeDays`, `timeWindows`, `requiresDailyCommitment`, …) with web stand-ins for apps
 (`earnDomains` for `productiveApps`, `requirements[].domain` for `requirements[].app`),
@@ -70,5 +85,5 @@ After editing, hit the reload icon on the Orloj card in `chrome://extensions`.
 ## Not in this version yet
 
 - Strict Mode limits: Chrome always lets someone right-click the toolbar icon and choose "Remove from Chrome", and Incognito windows skip Orloj unless "Allow in Incognito" is switched on before Strict Mode starts (the setup dialog checks this). A truly unremovable lock needs Chrome enterprise policy or a desktop companion app.
-- Deep Work sessions, analytics screens, Pro paywall / sync (no backend exists yet; the Android app is local-only too).
+- Deep Work sessions, analytics screens, Pro paywall. Strict Mode isn't synced between devices yet.
 - Chrome Web Store listing.
