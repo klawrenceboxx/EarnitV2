@@ -436,7 +436,11 @@ class MainActivity : ComponentActivity() {
                             onContinueDeepWork = { elapsed -> deepWorkSession = DeepWorkStore.continueOpenEnded(this, deepWorkSession, elapsed) },
                             onFinishDeepWork = { elapsed ->
                                 val completedSession = deepWorkSession
-                                DeepWorkStore.finish(this, completedSession, elapsed)
+                                PlannedBlockFocusCoordinator.finishDeepWorkSession(
+                                    this,
+                                    completedSession,
+                                    elapsed
+                                )
                                 PostHog.capture(
                                     "deep_work_completed",
                                     properties = mapOf(
@@ -624,6 +628,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        BenjaminFranklinNotificationScheduler.rescheduleAccountabilityBlocks(this)
+        deepWorkSession = DeepWorkStore.load(this)
         activityResumed = true
         settingsLaunchInProgress = false
         refreshDashboardState()

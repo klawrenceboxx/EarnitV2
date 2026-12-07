@@ -162,7 +162,7 @@ We may update this policy from time to time. When we do, we will update the "Las
 
 If you have questions about this privacy policy or want to make a data request, contact us at:
 
-**Email:** [your-support-email@example.com]
+**Email:** [kaleellawrenceboxx@gmail.com]
 
 ---
 

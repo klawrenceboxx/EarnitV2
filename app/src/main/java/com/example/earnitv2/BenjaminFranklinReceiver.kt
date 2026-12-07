@@ -1,11 +1,17 @@
 package com.kaleel.earnitv2
 
+import android.Manifest
+import android.app.ActivityOptions
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import androidx.core.app.NotificationCompat
+import java.time.LocalDate
 
 class BenjaminFranklinReceiver : BroadcastReceiver() {
 
@@ -14,8 +20,100 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
             ACTION_MORNING_REMINDER -> showMorningReminder(context)
             ACTION_EVENING_REMINDER -> showEveningReminder(context)
             ACTION_SNOOZE_MORNING -> BenjaminFranklinNotificationScheduler.snoozeMorning(context)
-            android.content.Intent.ACTION_BOOT_COMPLETED -> BenjaminFranklinNotificationScheduler.rescheduleAll(context)
+            ACTION_TIME_BLOCK_DUE -> showTimeBlockIntervention(context, intent)
+            ACTION_START_TIME_BLOCK -> startTimeBlock(context, intent)
+            ACTION_TIME_BLOCK_END_DUE -> showTimeBlockEndIntervention(context, intent)
+            ACTION_FINISH_TIME_BLOCK -> finishTimeBlock(context, intent)
         }
+    }
+
+    private fun showTimeBlockIntervention(context: Context, intent: Intent) {
+        val block = blockFromIntent(context, intent) ?: return
+        val nowMillis = System.currentTimeMillis()
+        if (!shouldDeliverTimeBlockIntervention(block, nowMillis) || !notificationsEnabled(context)) {
+            if (resolvedTimeBlockStatus(block, nowMillis) != TimeBlockStatus.Planned) {
+                cancelTimeBlockNotification(context, block.id)
+            }
+            return
+        }
+        val delivered = BenjaminFranklinStore.recordTimeBlockIntervention(
+            context,
+            block.date,
+            block.id,
+            nowMillis
+        ) ?: return
+        val contentIntent = interventionActivityPendingIntent(context, delivered, showNotNowOptions = false)
+        val notNowIntent = interventionActivityPendingIntent(context, delivered, showNotNowOptions = true)
+        val startIntent = interventionActivityPendingIntent(
+            context,
+            delivered,
+            showNotNowOptions = false,
+            startImmediately = true
+        )
+        val remainingMillis = (plannedTimeBlockEndMillis(delivered) - nowMillis).coerceAtLeast(1_000L)
+        val timeRange = "${planningTimeLabel(delivered.startMinute)}–${planningTimeLabel(delivered.endMinute)}"
+        val notification = NotificationCompat.Builder(context, ACCOUNTABILITY_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("${delivered.title} starts now")
+            .setContentText("$timeRange · Are you doing what you planned?")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "$timeRange\nAre you doing what you planned?"
+            ))
+            .setContentIntent(contentIntent)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setTimeoutAfter(remainingMillis)
+            .addAction(0, "Start", startIntent)
+            .addAction(0, "Not now", notNowIntent)
+            .build()
+        context.getSystemService(NotificationManager::class.java)
+            .notify(timeBlockNotificationId(delivered.id), notification)
+    }
+
+    private fun startTimeBlock(context: Context, intent: Intent) {
+        val block = blockFromIntent(context, intent) ?: return
+        PlannedBlockFocusCoordinator.start(context, block.date, block.id)
+    }
+
+    private fun showTimeBlockEndIntervention(context: Context, intent: Intent) {
+        val block = blockFromIntent(context, intent) ?: return
+        if (block.status != TimeBlockStatus.Active || !notificationsEnabled(context)) {
+            if (block.status != TimeBlockStatus.Active) cancelTimeBlockEndNotification(context, block.id)
+            return
+        }
+        val delivered = BenjaminFranklinStore.recordTimeBlockEndIntervention(
+            context,
+            block.date,
+            block.id,
+            System.currentTimeMillis()
+        ) ?: return
+        val finishIntent = blockActionPendingIntent(
+            context,
+            delivered,
+            ACTION_FINISH_TIME_BLOCK,
+            "finish"
+        )
+        val notification = NotificationCompat.Builder(context, ACCOUNTABILITY_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("${delivered.title}: planned time is up")
+            .setContentText("Finish the block when you're ready, or keep focusing.")
+            .setContentIntent(openAppIntent(context, requestCode = 3))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "Finish block", finishIntent)
+            .build()
+        context.getSystemService(NotificationManager::class.java)
+            .notify(timeBlockEndNotificationId(delivered.id), notification)
+    }
+
+    private fun finishTimeBlock(context: Context, intent: Intent) {
+        val block = blockFromIntent(context, intent) ?: return
+        PlannedBlockFocusCoordinator.finishBlock(context, block.date, block.id)
     }
 
     private fun showMorningReminder(context: Context) {
@@ -69,6 +167,78 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+    private fun blockFromIntent(context: Context, intent: Intent): PlannedTimeBlock? {
+        val id = intent.getStringExtra(EXTRA_BLOCK_ID)?.takeIf { it.isNotBlank() } ?: return null
+        val date = intent.getStringExtra(EXTRA_BLOCK_DATE)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: return null
+        return BenjaminFranklinStore.getTimeBlocks(context, date).firstOrNull { it.id == id }
+    }
+
+    private fun blockActionPendingIntent(
+        context: Context,
+        block: PlannedTimeBlock,
+        action: String,
+        suffix: String
+    ): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        TIME_BLOCK_ACTION_REQUEST_CODE,
+        Intent(context, BenjaminFranklinReceiver::class.java).apply {
+            this.action = action
+            data = Uri.parse("earnit://bf/time-block/${Uri.encode(block.id)}/$suffix")
+            putExtra(EXTRA_BLOCK_ID, block.id)
+            putExtra(EXTRA_BLOCK_DATE, block.date.toString())
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    @Suppress("DEPRECATION")
+    private fun interventionActivityPendingIntent(
+        context: Context,
+        block: PlannedTimeBlock,
+        showNotNowOptions: Boolean,
+        startImmediately: Boolean = false
+    ): PendingIntent {
+        val intent = TimeBlockInterventionActivity.intent(
+            context,
+            block,
+            showNotNowOptions,
+            startImmediately
+        ).apply {
+            data = Uri.parse(
+                "earnit://bf/time-block/${Uri.encode(block.id)}/${when {
+                    startImmediately -> "start"
+                    showNotNowOptions -> "not-now"
+                    else -> "open"
+                }}"
+            )
+        }
+        val options = ActivityOptions.makeBasic().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                pendingIntentCreatorBackgroundActivityStartMode =
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            }
+        }
+        return PendingIntent.getActivity(
+            context,
+            TIME_BLOCK_ACTIVITY_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            options.toBundle()
+        )
+    }
+
+    private fun notificationsEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return false
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            manager.getNotificationChannel(ACCOUNTABILITY_CHANNEL_ID)?.importance !=
+            NotificationManager.IMPORTANCE_NONE
+    }
+
     private fun notify(
         context: Context,
         id: Int,
@@ -89,10 +259,37 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL_ID = "bf_reminders"
+        const val ACCOUNTABILITY_CHANNEL_ID = "bf_accountability"
         const val ACTION_MORNING_REMINDER = "com.kaleel.earnitv2.BF_MORNING_REMINDER"
         const val ACTION_EVENING_REMINDER = "com.kaleel.earnitv2.BF_EVENING_REMINDER"
         const val ACTION_SNOOZE_MORNING = "com.kaleel.earnitv2.BF_SNOOZE_MORNING"
+        const val ACTION_TIME_BLOCK_DUE = "com.kaleel.earnitv2.BF_TIME_BLOCK_DUE"
+        const val ACTION_START_TIME_BLOCK = "com.kaleel.earnitv2.BF_START_TIME_BLOCK"
+        const val ACTION_TIME_BLOCK_END_DUE = "com.kaleel.earnitv2.BF_TIME_BLOCK_END_DUE"
+        const val ACTION_FINISH_TIME_BLOCK = "com.kaleel.earnitv2.BF_FINISH_TIME_BLOCK"
+        const val EXTRA_BLOCK_ID = "com.kaleel.earnitv2.extra.BF_BLOCK_ID"
+        const val EXTRA_BLOCK_DATE = "com.kaleel.earnitv2.extra.BF_BLOCK_DATE"
         const val MORNING_NOTIFICATION_ID = 4200
         const val EVENING_NOTIFICATION_ID = 4201
+        private const val TIME_BLOCK_NOTIFICATION_BASE = 5_000
+        private const val TIME_BLOCK_END_NOTIFICATION_BASE = 6_000
+        private const val TIME_BLOCK_ACTION_REQUEST_CODE = 300
+        private const val TIME_BLOCK_ACTIVITY_REQUEST_CODE = 301
+
+        fun timeBlockNotificationId(blockId: String): Int =
+            (TIME_BLOCK_NOTIFICATION_BASE * 31) xor blockId.hashCode()
+
+        fun timeBlockEndNotificationId(blockId: String): Int =
+            (TIME_BLOCK_END_NOTIFICATION_BASE * 31) xor blockId.hashCode()
+
+        fun cancelTimeBlockNotification(context: Context, blockId: String) {
+            context.getSystemService(NotificationManager::class.java)
+                .cancel(timeBlockNotificationId(blockId))
+        }
+
+        fun cancelTimeBlockEndNotification(context: Context, blockId: String) {
+            context.getSystemService(NotificationManager::class.java)
+                .cancel(timeBlockEndNotificationId(blockId))
+        }
     }
 }

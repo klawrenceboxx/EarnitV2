@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -38,6 +39,13 @@
             android:theme="@style/Theme.EarnitV2" />
 
         <activity
+            android:name=".TimeBlockInterventionActivity"
+            android:exported="false"
+            android:label="Benjamin Franklin Mode"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.EarnitV2" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
@@ -59,16 +67,26 @@
                 <action android:name="com.kaleel.earnitv2.BF_MORNING_REMINDER" />
                 <action android:name="com.kaleel.earnitv2.BF_EVENING_REMINDER" />
                 <action android:name="com.kaleel.earnitv2.BF_SNOOZE_MORNING" />
+                <action android:name="com.kaleel.earnitv2.BF_TIME_BLOCK_DUE" />
+                <action android:name="com.kaleel.earnitv2.BF_START_TIME_BLOCK" />
+                <action android:name="com.kaleel.earnitv2.BF_TIME_BLOCK_END_DUE" />
+                <action android:name="com.kaleel.earnitv2.BF_FINISH_TIME_BLOCK" />
             </intent-filter>
+        </receiver>
 
+        <!-- System lifecycle broadcasts must reach an exported receiver. It only reschedules
+             app-owned alarms from persisted data; interactive alarm actions stay non-exported. -->
+        <receiver
+            android:name=".BenjaminFranklinSystemReceiver"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
-
         </receiver>
-        <!-- BOOT_COMPLETED is sent by the system process (a different UID), so this entry
-             must be exported=true or the system cannot deliver it. -->
-
 
         <service
             android:name=".EarnItAccessibilityService"

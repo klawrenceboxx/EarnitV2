@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -597,6 +598,9 @@ private fun DailyCommitmentScreen(
     onCommit: (String, Int, String) -> Unit,
     onNotNow: () -> Unit
 ) {
+    val context = LocalContext.current
+    val monthlyGoal = remember { BenjaminFranklinStore.currentMonthlyGoal(context)?.goal }
+    val weeklyGoal = remember { BenjaminFranklinStore.currentWeeklyGoal(context)?.goal }
     var commitment by remember { mutableStateOf("") }
     var estimatedMinutes by remember { mutableStateOf("60") }
     var importance by remember { mutableStateOf("") }
@@ -609,6 +613,11 @@ private fun DailyCommitmentScreen(
         Text(
             text = "Before $blockedAppName can unlock, choose what good you will accomplish today.",
             style = MaterialTheme.typography.headlineSmall
+        )
+        BfGoalContext(monthlyGoal = monthlyGoal, weeklyGoal = weeklyGoal)
+        Text(
+            text = "What good shall I do today?",
+            style = MaterialTheme.typography.titleMedium
         )
         TextField(value = commitment, onValueChange = { commitment = it }, label = { Text("Today's commitment") }, modifier = Modifier.fillMaxWidth())
         TextField(value = estimatedMinutes, onValueChange = { estimatedMinutes = it.filter(Char::isDigit) }, label = { Text("Estimated duration (minutes)") }, modifier = Modifier.fillMaxWidth())

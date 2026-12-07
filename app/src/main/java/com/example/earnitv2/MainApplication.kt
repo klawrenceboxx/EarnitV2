@@ -48,6 +48,15 @@ class MainApplication : Application() {
             description = "Morning and evening reminders for Benjamin Franklin Mode commitments."
         }
         manager.createNotificationChannel(channel)
+        val accountabilityChannel = NotificationChannel(
+            BenjaminFranklinReceiver.ACCOUNTABILITY_CHANNEL_ID,
+            "Timeblock accountability",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Time-sensitive check-ins for accountability-enabled timeblocks."
+            enableVibration(true)
+        }
+        manager.createNotificationChannel(accountabilityChannel)
     }
 
     private fun requirePostHogConfiguration(variableName: String) {

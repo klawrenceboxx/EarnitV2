@@ -23,25 +23,203 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
 enum class DeepWorkPhase { Inactive, Preparing, Active, GoalComplete }
-data class DeepWorkSession(val phase: DeepWorkPhase = DeepWorkPhase.Inactive, val goalSeconds: Long? = 1800L,
-    val startedElapsedRealtime: Long = 0L, val startedWallClock: Long = 0L, val baseElapsedSeconds: Long = 0L,
-    val preparationEndsElapsedRealtime: Long = 0L, val linkedRuleId: String? = null, val previousInterruptionFilter: Int? = null,
-    val sessionId: String = "", val rewardCreditThroughSeconds: Long = 0L, val completed: Boolean = false) {
-    fun elapsedSeconds(nowElapsed: Long, nowWall: Long): Long { if (phase != DeepWorkPhase.Active && phase != DeepWorkPhase.GoalComplete) return baseElapsedSeconds; val mono=if(startedElapsedRealtime>0&&nowElapsed>=startedElapsedRealtime) nowElapsed-startedElapsedRealtime else -1; return baseElapsedSeconds+(if(mono>=0) mono else (nowWall-startedWallClock).coerceAtLeast(0))/1000 }
-    fun displayPhase(nowElapsed: Long, nowWall: Long) = if(phase==DeepWorkPhase.Active&&goalSeconds!=null&&elapsedSeconds(nowElapsed,nowWall)>=goalSeconds) DeepWorkPhase.GoalComplete else phase
+
+data class DeepWorkSession(
+    val phase: DeepWorkPhase = DeepWorkPhase.Inactive,
+    val goalSeconds: Long? = 1800L,
+    val startedElapsedRealtime: Long = 0L,
+    val startedWallClock: Long = 0L,
+    val baseElapsedSeconds: Long = 0L,
+    val preparationEndsElapsedRealtime: Long = 0L,
+    val linkedRuleId: String? = null,
+    val previousInterruptionFilter: Int? = null,
+    val sessionId: String = "",
+    val rewardCreditThroughSeconds: Long = 0L,
+    val completed: Boolean = false,
+    val plannedBlockId: String? = null
+) {
+    fun elapsedSeconds(nowElapsed: Long, nowWall: Long): Long {
+        if (phase != DeepWorkPhase.Active && phase != DeepWorkPhase.GoalComplete) {
+            return baseElapsedSeconds
+        }
+        val monotonicElapsed = if (
+            startedElapsedRealtime > 0 && nowElapsed >= startedElapsedRealtime
+        ) {
+            nowElapsed - startedElapsedRealtime
+        } else {
+            -1L
+        }
+        val elapsedMillis = if (monotonicElapsed >= 0) {
+            monotonicElapsed
+        } else {
+            (nowWall - startedWallClock).coerceAtLeast(0L)
+        }
+        return baseElapsedSeconds + elapsedMillis / 1_000L
+    }
+
+    fun displayPhase(nowElapsed: Long, nowWall: Long): DeepWorkPhase =
+        if (
+            phase == DeepWorkPhase.Active &&
+            goalSeconds != null &&
+            elapsedSeconds(nowElapsed, nowWall) >= goalSeconds
+        ) {
+            DeepWorkPhase.GoalComplete
+        } else {
+            phase
+        }
 }
+
 object DeepWorkStore {
-    private const val PREFS="deep_work"; private const val LINKED="linked_rule"
-    fun load(c:Context):DeepWorkSession { val p=c.getSharedPreferences(PREFS,0);val raw=DeepWorkSession(runCatching{DeepWorkPhase.valueOf(p.getString("phase","Inactive")!!)}.getOrDefault(DeepWorkPhase.Inactive),if(p.getBoolean("has_goal",true))p.getLong("goal",1800)else null,p.getLong("started_elapsed",0),p.getLong("started_wall",0),p.getLong("base_elapsed",0),p.getLong("prepare_end",0),p.getString("session_rule",null),if(p.contains("previous_dnd"))p.getInt("previous_dnd",0)else null,p.getString("session_id","")?:"",p.getLong("credit_cursor",0),p.getBoolean("completed",false));val restored=if(raw.displayPhase(SystemClock.elapsedRealtime(),System.currentTimeMillis())==DeepWorkPhase.GoalComplete)raw.copy(phase=DeepWorkPhase.GoalComplete,completed=true)else raw;if(restored!=raw)save(c,restored);return restored }
-    fun save(c:Context,s:DeepWorkSession){ c.getSharedPreferences(PREFS,0).edit().putString("phase",s.phase.name).putBoolean("has_goal",s.goalSeconds!=null).putLong("goal",s.goalSeconds?:0).putLong("started_elapsed",s.startedElapsedRealtime).putLong("started_wall",s.startedWallClock).putLong("base_elapsed",s.baseElapsedSeconds).putLong("prepare_end",s.preparationEndsElapsedRealtime).putString("session_rule",s.linkedRuleId).putString("session_id",s.sessionId).putLong("credit_cursor",s.rewardCreditThroughSeconds).putBoolean("completed",s.completed).apply{if(s.previousInterruptionFilter==null)remove("previous_dnd")else putInt("previous_dnd",s.previousInterruptionFilter)}.commit() }
-    fun linkedRuleId(c:Context)=c.getSharedPreferences(PREFS,0).getString(LINKED,null)
-    fun standaloneBlockedPackages(c:Context):Set<String> = c.getSharedPreferences(PREFS,0).getStringSet("standalone_blocked", emptySet())?.toSet().orEmpty()
-    fun setStandaloneBlockedPackages(c:Context,packages:Set<String>){c.getSharedPreferences(PREFS,0).edit().putStringSet("standalone_blocked",packages).apply()}
-    @Synchronized fun linkRule(c:Context,id:String?){c.getSharedPreferences(PREFS,0).edit().apply{if(id==null)remove(LINKED)else putString(LINKED,id)}.commit()}
-    fun begin(c:Context,goal:Long?)=DeepWorkSession(DeepWorkPhase.Preparing,goal,preparationEndsElapsedRealtime=SystemClock.elapsedRealtime()+3000,linkedRuleId=linkedRuleId(c),sessionId=java.util.UUID.randomUUID().toString()).also{save(c,it)}
-    fun activate(c:Context,s:DeepWorkSession):DeepWorkSession{val n=c.getSystemService(NotificationManager::class.java);val old=if(n.isNotificationPolicyAccessGranted)n.currentInterruptionFilter else null;if(old!=null)n.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);return s.copy(phase=DeepWorkPhase.Active,startedElapsedRealtime=SystemClock.elapsedRealtime(),startedWallClock=System.currentTimeMillis(),previousInterruptionFilter=old).also{save(c,it)}}
-    fun continueOpenEnded(c:Context,s:DeepWorkSession,e:Long)=s.copy(phase=DeepWorkPhase.Active,goalSeconds=null,baseElapsedSeconds=e,startedElapsedRealtime=SystemClock.elapsedRealtime(),startedWallClock=System.currentTimeMillis()).also{save(c,it)}
-    @Synchronized fun finish(c:Context,s:DeepWorkSession,e:Long):Long{val eligible=eligibleDeepWorkSeconds(s,e);val credited=s.linkedRuleId?.let{EarnItRuleStore.findRule(c,it)}?.let{r->RewardLedger.creditDeepWork(c,r,s.sessionId,eligible).creditedRewardSeconds}?:0L;val n=c.getSystemService(NotificationManager::class.java);if(n.isNotificationPolicyAccessGranted&&s.previousInterruptionFilter!=null)n.setInterruptionFilter(s.previousInterruptionFilter);c.getSharedPreferences(PREFS,0).edit().putString("last_completed_session_id",s.sessionId).putLong("last_completed_elapsed",eligible).putLong("last_completed_at",System.currentTimeMillis()).apply();save(c,DeepWorkSession());return credited}
+    private const val PREFS = "deep_work"
+    private const val LINKED = "linked_rule"
+
+    fun load(context: Context): DeepWorkSession {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = DeepWorkSession(
+            phase = runCatching {
+                DeepWorkPhase.valueOf(prefs.getString("phase", "Inactive")!!)
+            }.getOrDefault(DeepWorkPhase.Inactive),
+            goalSeconds = if (prefs.getBoolean("has_goal", true)) prefs.getLong("goal", 1800) else null,
+            startedElapsedRealtime = prefs.getLong("started_elapsed", 0),
+            startedWallClock = prefs.getLong("started_wall", 0),
+            baseElapsedSeconds = prefs.getLong("base_elapsed", 0),
+            preparationEndsElapsedRealtime = prefs.getLong("prepare_end", 0),
+            linkedRuleId = prefs.getString("session_rule", null),
+            previousInterruptionFilter = if (prefs.contains("previous_dnd")) {
+                prefs.getInt("previous_dnd", 0)
+            } else {
+                null
+            },
+            sessionId = prefs.getString("session_id", "").orEmpty(),
+            rewardCreditThroughSeconds = prefs.getLong("credit_cursor", 0),
+            completed = prefs.getBoolean("completed", false),
+            plannedBlockId = prefs.getString("planned_block_id", null)
+        )
+        val restored = if (
+            raw.displayPhase(SystemClock.elapsedRealtime(), System.currentTimeMillis()) ==
+            DeepWorkPhase.GoalComplete
+        ) {
+            raw.copy(phase = DeepWorkPhase.GoalComplete, completed = true)
+        } else {
+            raw
+        }
+        if (restored != raw) save(context, restored)
+        return restored
+    }
+
+    fun save(context: Context, session: DeepWorkSession) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("phase", session.phase.name)
+            .putBoolean("has_goal", session.goalSeconds != null)
+            .putLong("goal", session.goalSeconds ?: 0)
+            .putLong("started_elapsed", session.startedElapsedRealtime)
+            .putLong("started_wall", session.startedWallClock)
+            .putLong("base_elapsed", session.baseElapsedSeconds)
+            .putLong("prepare_end", session.preparationEndsElapsedRealtime)
+            .putString("session_rule", session.linkedRuleId)
+            .putString("session_id", session.sessionId)
+            .putLong("credit_cursor", session.rewardCreditThroughSeconds)
+            .putBoolean("completed", session.completed)
+            .apply {
+                if (session.previousInterruptionFilter == null) remove("previous_dnd")
+                else putInt("previous_dnd", session.previousInterruptionFilter)
+                if (session.plannedBlockId == null) remove("planned_block_id")
+                else putString("planned_block_id", session.plannedBlockId)
+            }
+            .commit()
+    }
+
+    fun linkedRuleId(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LINKED, null)
+
+    fun standaloneBlockedPackages(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet("standalone_blocked", emptySet())
+            ?.toSet()
+            .orEmpty()
+
+    fun setStandaloneBlockedPackages(context: Context, packages: Set<String>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet("standalone_blocked", packages)
+            .apply()
+    }
+
+    @Synchronized
+    fun linkRule(context: Context, id: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            if (id == null) remove(LINKED) else putString(LINKED, id)
+        }.commit()
+    }
+
+    fun begin(
+        context: Context,
+        goal: Long?,
+        plannedBlockId: String? = null
+    ): DeepWorkSession = DeepWorkSession(
+        phase = DeepWorkPhase.Preparing,
+        goalSeconds = goal,
+        preparationEndsElapsedRealtime = SystemClock.elapsedRealtime() + 3_000,
+        linkedRuleId = linkedRuleId(context),
+        sessionId = java.util.UUID.randomUUID().toString(),
+        plannedBlockId = plannedBlockId
+    ).also { save(context, it) }
+
+    fun activate(context: Context, session: DeepWorkSession): DeepWorkSession {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val previousFilter = if (manager.isNotificationPolicyAccessGranted) {
+            manager.currentInterruptionFilter
+        } else {
+            null
+        }
+        if (previousFilter != null) {
+            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+        }
+        return session.copy(
+            phase = DeepWorkPhase.Active,
+            startedElapsedRealtime = SystemClock.elapsedRealtime(),
+            startedWallClock = System.currentTimeMillis(),
+            previousInterruptionFilter = previousFilter
+        ).also { save(context, it) }
+    }
+
+    fun continueOpenEnded(
+        context: Context,
+        session: DeepWorkSession,
+        elapsedSeconds: Long
+    ): DeepWorkSession = session.copy(
+        phase = DeepWorkPhase.Active,
+        goalSeconds = null,
+        baseElapsedSeconds = elapsedSeconds,
+        startedElapsedRealtime = SystemClock.elapsedRealtime(),
+        startedWallClock = System.currentTimeMillis()
+    ).also { save(context, it) }
+
+    @Synchronized
+    fun finish(context: Context, session: DeepWorkSession, elapsedSeconds: Long): Long {
+        val eligibleSeconds = eligibleDeepWorkSeconds(session, elapsedSeconds)
+        val creditedSeconds = session.linkedRuleId
+            ?.let { EarnItRuleStore.findRule(context, it) }
+            ?.let { rule ->
+                RewardLedger.creditDeepWork(
+                    context,
+                    rule,
+                    session.sessionId,
+                    eligibleSeconds
+                ).creditedRewardSeconds
+            }
+            ?: 0L
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.isNotificationPolicyAccessGranted && session.previousInterruptionFilter != null) {
+            manager.setInterruptionFilter(session.previousInterruptionFilter)
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("last_completed_session_id", session.sessionId)
+            .putLong("last_completed_elapsed", eligibleSeconds)
+            .putLong("last_completed_at", System.currentTimeMillis())
+            .apply()
+        save(context, DeepWorkSession())
+        return creditedSeconds
+    }
 }
 
 internal fun supportsDeepWorkEarning(type: EarnItRuleStore.RuleType): Boolean = type == EarnItRuleStore.RuleType.EarnRewardTime

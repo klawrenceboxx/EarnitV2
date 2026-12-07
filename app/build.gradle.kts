@@ -42,6 +42,15 @@ android {
         buildConfigField("String", "POSTHOG_HOST", "\"${buildConfigValue("POSTHOG_HOST")}\"")
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file(localProperties.getProperty("KEYSTORE_PATH"))
+            storePassword = localProperties.getProperty("KEYSTORE_PASSWORD")
+            keyAlias = localProperties.getProperty("KEY_ALIAS")
+            keyPassword = localProperties.getProperty("KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "true")
@@ -57,6 +66,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "false")
             buildConfigField("boolean", "GRANT_BETA_ENTITLEMENT", "false")
             proguardFiles(
