@@ -1,5 +1,12 @@
 package com.kaleel.earnitv2
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.clip
+import com.kaleel.earnitv2.ui.theme.AmberAccent
+import com.kaleel.earnitv2.ui.theme.InfoBlue
+import com.kaleel.earnitv2.ui.theme.StrictLavender
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -28,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -269,232 +277,129 @@ internal fun EarnItSettings(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val cloudSyncOn = remember { CloudSyncStore(context).signedInEmail() != null }
+    val strictOn = strictModeState.lifecycleState != StrictModeLifecycleState.Inactive
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = "Settings", style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = onBack) {
-                Text(text = "Done")
-            }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(text = "Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+            Text(
+                text = "Done",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onBack)
+                    .padding(8.dp)
+            )
         }
 
-        if (entitlementState.grantsPremium) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .28f)
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = .5f))
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        SettingsGroup {
+            val premium = entitlementState.grantsPremium
+            SettingsRow(
+                leading = {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
                     ) {
-                        SettingsSymbolBadge(symbol = "♛", emphasized = true)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("EarnIt Pro", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(
-                                if (entitlementState.offline) "Active from your last check while we reconnect."
-                                else "Unlimited Rules · Deep Work · Strict Mode · Insights",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        SettingsStatusBadge("Active")
+                        Text("\u2605", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable(onClick = onManageSubscription),
-                            color = androidx.compose.ui.graphics.Color.Transparent
-                        ) {
-                            Row(
-                                Modifier.padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Manage Subscription", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .3f))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable(onClick = onRestorePurchases),
-                            color = androidx.compose.ui.graphics.Color.Transparent
-                        ) {
-                            Row(
-                                Modifier.padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Restore Purchases", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenPro),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .28f)
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .5f))
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsSymbolBadge(symbol = "♛", emphasized = true)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("EarnIt Pro", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Unlimited Rules, Deep Work, Strict Mode & weekly insights.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = onOpenPro,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) {
-                        Text("Unlock Pro", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+                },
+                title = "EarnIt Pro",
+                subtitle = when {
+                    premium && entitlementState.offline -> "Active from your last check while we reconnect"
+                    premium -> "Active \u00B7 Manage or restore purchases"
+                    else -> "Unlimited rules, Deep Work, Strict Mode"
+                },
+                trailingText = if (premium) null else "Upgrade",
+                trailingColor = MaterialTheme.colorScheme.primary,
+                onClick = if (premium) onManageSubscription else onOpenPro
+            )
         }
 
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenAnalytics),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
+        if (!permissionState.isReady) {
+            SettingsGroup {
+                SettingsRow(
+                    leading = { GlyphTile("!", MaterialTheme.colorScheme.error) },
+                    title = "Finish setup",
+                    subtitle = permissionState.repairTargetLabels.joinToString(" and ") + " needs attention."
+                )
+                PermissionRepairRows(
+                    permissionState = permissionState,
+                    onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                    onOpenAccessibilitySettings = onOpenAccessibilitySettings
+                )
+            }
+        } else if (!hasRules) {
+            PrimaryPillButton(text = "Create your first rule", onClick = onCreateFirstRule)
+        }
+
+        SectionLabel("Your tools", modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+        SettingsGroup {
+            SettingsRow(
+                leading = { GlyphTile("\u2581\u2583\u2585", MaterialTheme.colorScheme.onSurfaceVariant) },
+                title = "Analytics",
+                onClick = onOpenAnalytics
+            )
+            SettingsDivider()
+            SettingsRow(
+                leading = { GlyphTile("B", AmberAccent) },
+                title = "Benjamin Franklin Mode",
+                onClick = onOpenBenjaminFranklin
+            )
+            SettingsDivider()
+            SettingsRow(
+                leading = { GlyphTile("\u25C7", StrictLavender) },
+                title = "Strict Mode",
+                trailingText = strictModeSettingsBadge(strictModeState.lifecycleState).let { if (it == "Active") "On" else it },
+                trailingColor = if (strictOn) StrictLavender else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = onOpenStrictMode
+            )
+            SettingsDivider()
+            SettingsRow(
+                leading = { GlyphTile("\u2601", InfoBlue) },
+                title = "Cloud Sync",
+                trailingText = if (cloudSyncOn) "On" else "Off",
+                trailingColor = if (cloudSyncOn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = onOpenCloudSync
+            )
+        }
+
+        SectionLabel("Help", modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+        SettingsGroup {
+            SettingsRow(
+                title = "Send feedback",
+                subtitle = if (pendingFeedbackCount > 0) "$pendingFeedbackCount report${if (pendingFeedbackCount == 1) "" else "s"} waiting to send" else null,
+                onClick = onOpenFeedback
+            )
+            SettingsDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 78.dp)
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                SettingsSymbolBadge(symbol = "▥", emphasized = true)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(text = "Analytics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Understand your screen time and Rule performance",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Shake to report", style = MaterialTheme.typography.titleSmall)
+                    Text("Shake your phone to open feedback", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(
-                    text = "›",
-                    modifier = Modifier.clearAndSetSemantics { },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.titleLarge
+                Switch(
+                    checked = shakeToReportEnabled,
+                    onCheckedChange = onShakeToReportChange,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = MaterialTheme.colorScheme.tertiary,
+                        checkedThumbColor = MaterialTheme.colorScheme.onTertiary
+                    )
                 )
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenBenjaminFranklin),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsSymbolBadge(symbol = "B", emphasized = true)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Benjamin Franklin Mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "View today's commitment, reminders, and history",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text("›", modifier = Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleLarge)
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenCloudSync),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsSymbolBadge(symbol = "\u21C5")
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Share Rules and earned time with Chrome",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text("\u203A", modifier = Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleLarge)
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenFeedback),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsSymbolBadge(symbol = "□", emphasized = true)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Send Feedback", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (pendingFeedbackCount > 0) "$pendingFeedbackCount report${if (pendingFeedbackCount == 1) "" else "s"} waiting to send" else "Help improve EarnIt",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text("\u203A", modifier = Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleLarge)
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsSymbolBadge(symbol = "≈")
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Shake to Report", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Quickly open feedback while using EarnIt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = shakeToReportEnabled, onCheckedChange = onShakeToReportChange)
             }
             shakeSettingError?.let {
                 Text(
@@ -504,180 +409,102 @@ internal fun EarnItSettings(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsSymbolBadge(symbol = "\u25C7", emphasized = true)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(text = "Strict Mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "Protect your Rules from changes.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    SettingsStatusBadge(status = strictModeSettingsBadge(strictModeState.lifecycleState))
-                }
-                Text(
-                    text = strictModeSettingsDetail(strictModeState),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Surface(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onOpenStrictMode),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .32f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(text = "Open Strict Mode", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "\u203A",
-                            modifier = Modifier.clearAndSetSemantics { },
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    }
-                }
-            }
+            SettingsDivider()
+            SettingsRow(title = "Restore purchases", onClick = onRestorePurchases)
         }
 
         if (showDeveloperTools) {
-            val context = LocalContext.current
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Developer", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Review first-launch education without changing Rules, Reward Time, permissions, or settings.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(onClick = onReplayOnboarding, modifier = Modifier.fillMaxWidth()) {
-                        Text("Replay onboarding")
-                    }
-                    OutlinedButton(onClick = onOpenFeedback, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open feedback")
-                    }
-                    OutlinedButton(onClick = onDebugShakeFeedback, modifier = Modifier.fillMaxWidth()) {
-                        Text("Simulate shake report")
-                    }
-                    OutlinedButton(onClick = { CrashMarkerStore.markFake(context) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Create next-launch crash marker")
-                    }
-                    OutlinedButton(onClick = onClearDebugFeedback, modifier = Modifier.fillMaxWidth()) {
-                        Text("Clear queued debug reports ($pendingFeedbackCount)")
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenPremiumSimulator),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .32f)
-                    ) {
-                        Row(
-                            Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Premium simulator", fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "Current state: ${humanReadableEntitlement(entitlementState)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text("Open simulator", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
+            SectionLabel("Developer", modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+            SettingsGroup {
+                SettingsRow(
+                    leading = { GlyphTile("\u2699", MaterialTheme.colorScheme.primary) },
+                    title = "Pro / Free simulator",
+                    subtitle = "Now: ${humanReadableEntitlement(entitlementState)}",
+                    trailingText = "Open",
+                    trailingColor = MaterialTheme.colorScheme.primary,
+                    onClick = onOpenPremiumSimulator
+                )
+                SettingsDivider()
+                SettingsRow(title = "Replay onboarding", onClick = onReplayOnboarding)
+                SettingsDivider()
+                SettingsRow(title = "Simulate shake report", onClick = onDebugShakeFeedback)
+                SettingsDivider()
+                SettingsRow(title = "Create next-launch crash marker", onClick = { CrashMarkerStore.markFake(context) })
+                SettingsDivider()
+                SettingsRow(title = "Clear queued debug reports ($pendingFeedbackCount)", onClick = onClearDebugFeedback)
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsSymbolBadge(symbol = if (permissionState.isReady) "\u2713" else "!", success = permissionState.isReady)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = if (permissionState.isReady) "Setup Complete" else "Finish setup",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (permissionState.isReady) {
-                                "Earning progress and app blocking are ready."
-                            } else {
-                                permissionState.repairTargetLabels.joinToString(" and ") + " needs attention."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (!permissionState.isReady) {
-                    PermissionRepairRows(
-                        permissionState = permissionState,
-                        onOpenUsageAccessSettings = onOpenUsageAccessSettings,
-                        onOpenAccessibilitySettings = onOpenAccessibilitySettings
-                    )
-                }
-                if (!hasRules && permissionState.isReady) {
-                    Button(onClick = onCreateFirstRule, modifier = Modifier.fillMaxWidth()) {
-                        Text(text = "Create First Rule")
-                    }
-                }
+        Text(
+            text = "EarnIt ${appVersionName(context)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp)
+        )
+    }
+}
+
+private fun appVersionName(context: android.content.Context): String =
+    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.padding(vertical = 4.dp), content = content)
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    )
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailingText: String? = null,
+    trailingColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        leading?.invoke()
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium))
+            if (subtitle != null) {
+                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsSymbolBadge(symbol = "i")
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(text = "About EarnIt", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Learn how EarnIt helps you build better habits.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+        if (trailingText != null) {
+            Text(text = trailingText, style = MaterialTheme.typography.bodyMedium, color = trailingColor)
+        }
+        if (onClick != null) {
+            Text(
+                text = "\u203A",
+                modifier = Modifier.clearAndSetSemantics { },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleLarge
+            )
         }
     }
 }

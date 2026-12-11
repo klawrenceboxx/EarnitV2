@@ -1,5 +1,17 @@
 package com.kaleel.earnitv2
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
+import com.kaleel.earnitv2.ui.theme.InfoBlue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -67,155 +79,206 @@ internal fun CloudSyncScreen(
         }
     }
 
+    fun requestCode() {
+        busy = true
+        message = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { backend.requestEmailCode(email) }
+            busy = false
+            when (result) {
+                is CloudResult.Ok -> {
+                    codeSent = true
+                    code = ""
+                    message = null
+                }
+                else -> message = cloudResultMessage(result)
+            }
+        }
+    }
+
+    fun verifyCode() {
+        busy = true
+        message = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                backend.verifyEmailCode(email, code, System.currentTimeMillis())
+            }
+            when (result) {
+                is CloudResult.Ok -> {
+                    store.saveSession(result.value)
+                    CloudSyncWorker.schedule(context)
+                    signedInEmail = result.value.email
+                    code = ""
+                    codeSent = false
+                    runSync()
+                }
+                else -> {
+                    busy = false
+                    message = cloudResultMessage(result)
+                }
+            }
+        }
+    }
+
     BackHandler(onBack = onBack)
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = "Cloud Sync", style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = onBack) { Text(text = "Done") }
+        FlowTopBar(
+            leftLabel = if (codeSent && signedInEmail == null) "Back" else "Done",
+            onLeft = { if (codeSent && signedInEmail == null) { codeSent = false; code = ""; message = null } else onBack() }
+        )
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(InfoBlue.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("\u2601", color = InfoBlue, style = MaterialTheme.typography.headlineMedium)
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!backend.isConfigured) {
-                    Text("Cloud Sync isn't available in this build.", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "This build has no sync server configured.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else if (signedInEmail != null) {
-                    Text("Signed in", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(signedInEmail.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        if (lastSyncAtMillis > 0L) {
-                            "Last synced " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastSyncAtMillis))
-                        } else {
-                            "Not synced yet"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(onClick = { runSync() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (busy) "Syncing…" else "Sync now")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val session = store.session()
-                            store.clearSession()
-                            RemoteLedgerStore.clear(context)
-                            CloudSyncWorker.cancel(context)
-                            signedInEmail = null
-                            codeSent = false
-                            code = ""
-                            message = "Signed out. Your Rules stay on this phone."
-                            if (session != null) {
-                                scope.launch { withContext(Dispatchers.IO) { backend.signOut(session) } }
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Sign out")
-                    }
-                } else {
-                    Text("Sync with Chrome and your other devices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Sign in with the same email here and in the EarnIt Chrome extension. Your Rules and today's " +
-                            "earned time are shared, so time earned on this phone can be spent in Chrome and the other way round. " +
-                            "App usage history stays on this phone.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it.trim() },
-                        label = { Text("Email") },
-                        singleLine = true,
-                        enabled = !busy && !codeSent,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (!codeSent) {
-                        Button(
-                            onClick = {
-                                busy = true
-                                message = null
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { backend.requestEmailCode(email) }
-                                    busy = false
-                                    when (result) {
-                                        is CloudResult.Ok -> {
-                                            codeSent = true
-                                            message = "We emailed a sign-in code to $email."
-                                        }
-                                        else -> message = cloudResultMessage(result)
-                                    }
-                                }
-                            },
-                            enabled = !busy && isPlausibleEmail(email),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (busy) "Sending…" else "Email me a code")
-                        }
+        when {
+            !backend.isConfigured -> {
+                ScreenHeadline("Cloud Sync isn't available", "This build has no sync server configured.")
+            }
+            signedInEmail != null -> {
+                ScreenHeadline(
+                    "Cloud Sync is on",
+                    "Signed in as ${signedInEmail.orEmpty()}. Your rules and today's earned time stay in step across your devices."
+                )
+                StatusPill(
+                    text = if (lastSyncAtMillis > 0L) {
+                        "Last synced " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastSyncAtMillis))
                     } else {
-                        OutlinedTextField(
-                            value = code,
-                            onValueChange = { code = it.filter(Char::isDigit).take(8) },
-                            label = { Text("Code from email") },
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = {
-                                busy = true
-                                message = null
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        backend.verifyEmailCode(email, code, System.currentTimeMillis())
-                                    }
-                                    when (result) {
-                                        is CloudResult.Ok -> {
-                                            store.saveSession(result.value)
-                                            CloudSyncWorker.schedule(context)
-                                            signedInEmail = result.value.email
-                                            code = ""
-                                            codeSent = false
-                                            runSync()
-                                        }
-                                        else -> {
-                                            busy = false
-                                            message = cloudResultMessage(result)
-                                        }
-                                    }
-                                }
-                            },
-                            enabled = !busy && code.length >= 6,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (busy) "Checking…" else "Sign in")
+                        "Not synced yet"
+                    },
+                    color = InfoBlue
+                )
+                WhatSyncsCard()
+                PrimaryPillButton(text = if (busy) "Syncing\u2026" else "Sync now", onClick = { runSync() }, enabled = !busy)
+                SecondaryPillButton(
+                    text = "Sign out",
+                    onClick = {
+                        val session = store.session()
+                        store.clearSession()
+                        RemoteLedgerStore.clear(context)
+                        CloudSyncWorker.cancel(context)
+                        signedInEmail = null
+                        codeSent = false
+                        code = ""
+                        message = "Signed out. Your rules stay on this phone."
+                        if (session != null) {
+                            scope.launch { withContext(Dispatchers.IO) { backend.signOut(session) } }
                         }
-                        TextButton(onClick = { codeSent = false; code = ""; message = null }, enabled = !busy) {
-                            Text("Use a different email")
-                        }
+                    },
+                    enabled = !busy
+                )
+            }
+            codeSent -> {
+                ScreenHeadline("Check your email", "We sent a code to $email. Enter it below to sign in.")
+                CodeBoxes(code = code, onCodeChange = { code = it.filter(Char::isDigit).take(8) }, enabled = !busy)
+                Text(
+                    text = "Send a new code",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !busy) { requestCode() }
+                        .padding(vertical = 4.dp)
+                )
+                WhatSyncsCard()
+                PrimaryPillButton(
+                    text = if (busy) "Checking\u2026" else "Sign in",
+                    onClick = { verifyCode() },
+                    enabled = !busy && code.length >= 6
+                )
+            }
+            else -> {
+                ScreenHeadline(
+                    "Sync your rules",
+                    "Sign in with the same email here and in the EarnIt Chrome extension. Time earned on this phone can be spent in Chrome and the other way round."
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it.trim() },
+                    label = { Text("Email") },
+                    singleLine = true,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                WhatSyncsCard()
+                PrimaryPillButton(
+                    text = if (busy) "Sending\u2026" else "Email me a code",
+                    onClick = { requestCode() },
+                    enabled = !busy && isPlausibleEmail(email)
+                )
+            }
+        }
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun WhatSyncsCard() {
+    RedesignCard {
+        SectionLabel("What syncs")
+        SyncLine("\u2713", "Your rules, apps and websites", MaterialTheme.colorScheme.tertiary)
+        SyncLine("\u2713", "Today's earned time and progress", MaterialTheme.colorScheme.tertiary)
+        SyncLine("\u2715", "App usage history stays on this phone", MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SyncLine(mark: String, text: String, color: androidx.compose.ui.graphics.Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(mark, color = color, style = MaterialTheme.typography.titleSmall)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** One box per digit; a hidden text field takes the typing. */
+@Composable
+private fun CodeBoxes(code: String, onCodeChange: (String) -> Unit, enabled: Boolean) {
+    val boxCount = maxOf(6, code.length)
+    BasicTextField(
+        value = code,
+        onValueChange = onCodeChange,
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        decorationBox = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(boxCount) { index ->
+                    val digit = code.getOrNull(index)?.toString().orEmpty()
+                    val active = index == code.length
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(58.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                width = if (active) 2.dp else 1.dp,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(digit, style = MaterialTheme.typography.headlineSmall)
                     }
-                }
-                message?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-    }
+    )
 }
 
 internal fun isPlausibleEmail(value: String): Boolean {

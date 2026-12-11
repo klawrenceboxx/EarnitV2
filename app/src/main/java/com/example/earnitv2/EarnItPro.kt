@@ -1,5 +1,8 @@
 package com.kaleel.earnitv2
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -194,7 +197,7 @@ fun EarnItProScreen(
     BackHandler {
         when (flow.route) {
             ProRoute.Gate, ProRoute.Intro -> onClose()
-            ProRoute.Plans -> onFlowChange(flow.copy(route = ProRoute.Intro))
+            ProRoute.Plans -> onClose()
             ProRoute.Compare -> onFlowChange(flow.copy(route = ProRoute.Plans))
             ProRoute.Restore, ProRoute.PurchaseStatus -> onFlowChange(flow.copy(route = ProRoute.Plans))
         }
@@ -205,12 +208,7 @@ fun EarnItProScreen(
             onUpgrade = { onFlowChange(proGateUpgradeFlow(flow)) },
             onDismiss = onClose
         )
-        ProRoute.Intro -> ProIntro(
-            onSeePlans = { onFlowChange(flow.copy(route = ProRoute.Plans)) },
-            onClose = onClose,
-            modifier = modifier
-        )
-        ProRoute.Plans -> PlanSelection(
+        ProRoute.Intro, ProRoute.Plans -> PlanSelection(
             flow = flow,
             config = config,
             onSelect = { onFlowChange(flow.copy(selectedPlanId = it.id)) },
@@ -221,7 +219,7 @@ fun EarnItProScreen(
             },
             onCompare = { onFlowChange(flow.copy(route = ProRoute.Compare)) },
             onRestore = { onFlowChange(flow.copy(route = ProRoute.Restore)) },
-            onBack = { onFlowChange(flow.copy(route = ProRoute.Intro)) },
+            onBack = onClose,
             modifier = modifier
         )
         ProRoute.Compare -> ComparePlans(
@@ -303,85 +301,90 @@ private fun PlanSelection(
     onBack: () -> Unit,
     modifier: Modifier
 ) {
-    ProPage("", onBack, modifier, spacing = 16) {
-        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-            Text("✦", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+    val selected = selectedSubscriptionPlan(config, flow.selectedPlanId)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(onClick = onBack)
+                    .semantics { contentDescription = "Close" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("✕", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "Restore",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRestore)
+                    .padding(8.dp)
+            )
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                "Upgrade to EarnIt Pro",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                "Unlock unlimited Rules, Deep Work, Strict Mode, and weekly insights.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionLabel("EarnIt Pro", color = MaterialTheme.colorScheme.primary)
+            Text("Build the whole system, not just one rule", style = MaterialTheme.typography.headlineLarge)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            PaywallFeature("∞", "Unlimited rules", "Run as many rules as your day needs.")
+            PaywallFeature("◎", "Deep Work", "Focus sessions that block everything else.")
+            PaywallFeature("◇", "Strict Mode", "Lock your rules so a weak moment can't undo them.")
+            PaywallFeature("▁▃▅", "Weekly insights", "See when you get distracted and what you earned.")
         }
         PlanCard(
             plan = config.annual,
-            selected = flow.selectedPlanId == config.annual.id,
-            badge = "Best Value · Most Popular",
-            supporting = "$${config.annualMonthlyEquivalent}/month equivalent",
-            savings = "Save ${config.yearlySavingsPercent}%",
+            selected = selected.id == config.annual.id,
+            badge = "Best value",
+            supporting = "$${config.annualMonthlyEquivalent}/month · save ${config.yearlySavingsPercent}%",
             trialText = if (config.annualTrialEnabled) "${config.annual.trialDays}-day free trial" else null,
             onSelect = { onSelect(config.annual) }
         )
         PlanCard(
             plan = config.monthly,
-            selected = flow.selectedPlanId == config.monthly.id,
+            selected = selected.id == config.monthly.id,
+            supporting = "Cancel anytime",
             onSelect = { onSelect(config.monthly) }
         )
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("Cancel anytime", "Works across your devices", "Secure payment with Google Play")
-                    .forEach { trust ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text(trust, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-            }
-        }
-        Button(
-            onClick = onContinue,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = WarmCoral, contentColor = WarmInk)
-        ) {
-            Text("Continue", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-        ProActionRow("Compare Plans", onCompare)
-        ProActionRow("Restore Purchases", onRestore)
+        PrimaryPillButton(text = "Continue", onClick = onContinue)
         Text(
-            "Terms of Service  ·  Privacy Policy",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            "Billed through Google Play. Cancel anytime in Play Store subscriptions.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            "Compare Free and Pro",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onCompare)
+                .padding(8.dp)
         )
     }
 }
 
 @Composable
-private fun ProActionRow(label: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        color = androidx.compose.ui.graphics.Color.Transparent,
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), color = WarmCoral, fontWeight = FontWeight.SemiBold)
-            Text("›", color = WarmCoral, style = MaterialTheme.typography.titleMedium)
+private fun PaywallFeature(glyph: String, title: String, detail: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlyphTile(glyph, MaterialTheme.colorScheme.primary, size = 42)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -392,58 +395,46 @@ private fun PlanCard(
     selected: Boolean,
     badge: String? = null,
     supporting: String? = null,
-    savings: String? = null,
     trialText: String? = null,
     onSelect: () -> Unit
 ) {
-    Card(
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
             .clickable(role = Role.RadioButton, onClick = onSelect)
             .semantics { contentDescription = "${plan.displayName} plan, ${plan.formattedPrice}, ${if (selected) "selected" else "not selected"}" },
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) WarmCoral.copy(alpha = .12f)
-            else MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(
-            if (selected) 2.dp else 1.dp,
-            if (selected) WarmCoral else MaterialTheme.colorScheme.outlineVariant
-        ),
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) accent.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
     ) {
-        badge?.let {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .background(WarmCoral.copy(alpha = if (selected) 0.90f else 0.75f))
-                    .padding(horizontal = 20.dp, vertical = 7.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, if (selected) accent else MaterialTheme.colorScheme.outline, CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Text(it, color = WarmInk, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                if (selected) Box(Modifier.size(11.dp).clip(CircleShape).background(accent))
             }
-        }
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(plan.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "${plan.formattedPrice}/${if (plan.billingPeriod == BillingPeriod.Annual) "year" else "month"}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (plan.billingPeriod == BillingPeriod.Annual) "Yearly" else "Monthly", style = MaterialTheme.typography.titleMedium)
+                    badge?.let { StatusPill(it.uppercase(), accent) }
                 }
-                Text(
-                    if (selected) "◉" else "○",
-                    color = if (selected) WarmCoral else MaterialTheme.colorScheme.outlineVariant,
-                    style = MaterialTheme.typography.headlineSmall
-                )
+                supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                trialText?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium) }
             }
-            supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            savings?.let { Text(it, color = WarmCoral, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
-            trialText?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium) }
+            Text(
+                "${plan.formattedPrice}/${if (plan.billingPeriod == BillingPeriod.Annual) "yr" else "mo"}",
+                style = MaterialTheme.typography.titleMedium
+            )
         }
     }
 }
