@@ -767,7 +767,6 @@ class MainActivity : ComponentActivity() {
         if (date.isAfter(LocalDate.now()) || date == analyticsSelectedDate) return
         analyticsSelectedDate = date
         analyticsAppPackage = null
-        if (analyticsRange != AnalyticsRange.Today) analyticsRange = AnalyticsRange.Today
         loadAnalytics()
     }
 
@@ -2238,7 +2237,7 @@ internal fun Dashboard(
                 modifier = modifier
             )
             if (deepWorkSetupOpen) {
-                val linked = DeepWorkStore.linkedRuleId(androidx.compose.ui.platform.LocalContext.current)?.let { id -> ruleStates.firstOrNull { it.rule.id == id }?.rule }
+                val linked = deepWorkEarningRule(ruleStates.map { it.rule }, DeepWorkStore.linkedRuleId(androidx.compose.ui.platform.LocalContext.current))
                 DeepWorkSetupSheet(linked, apps, onDismissDeepWorkSetup, onStartDeepWork)
             }
         }

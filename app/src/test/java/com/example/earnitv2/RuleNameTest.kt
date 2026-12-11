@@ -91,3 +91,37 @@ class AnalyticsWeekTest {
         assertEquals("Last week, Nov 30 – Dec 6", analyticsWeekLabel(thisMonday.minusWeeks(1), thisMonday, java.util.Locale.US))
     }
 }
+
+class DeepWorkEarningTest {
+    private fun rule(id: String, type: EarnItRuleStore.RuleType) = EarnItRuleStore.Rule(
+        id = id,
+        productivePackage = "com.duolingo",
+        productiveName = "Duolingo",
+        blockedApps = listOf(EarnItRuleStore.RuleApp("com.instagram.android", "Instagram")),
+        rewardSecondsPerProductiveSecond = 2,
+        activeDays = EarnItRuleStore.allDays.toSet(),
+        startMinute = 0,
+        endMinute = 1_440,
+        type = type
+    )
+
+    @Test
+    fun linkedEarnRuleWins() {
+        val rules = listOf(rule("a", EarnItRuleStore.RuleType.EarnRewardTime), rule("b", EarnItRuleStore.RuleType.EarnRewardTime))
+        assertEquals("b", deepWorkEarningRule(rules, "b")?.id)
+    }
+
+    @Test
+    fun withoutALinkDeepWorkEarnsForTheFirstEarnRule() {
+        val rules = listOf(rule("block", EarnItRuleStore.RuleType.ScheduledBlock), rule("earn", EarnItRuleStore.RuleType.EarnRewardTime))
+        assertEquals("earn", deepWorkEarningRule(rules, null)?.id)
+        assertEquals("earn", deepWorkEarningRule(rules, "deleted")?.id)
+    }
+
+    @Test
+    fun earnedClockTicksInSeconds() {
+        assertEquals("+0:01", formatDeepWorkEarnedClock(1))
+        assertEquals("+1:05", formatDeepWorkEarnedClock(65))
+        assertEquals("+1:00:00", formatDeepWorkEarnedClock(3600))
+    }
+}

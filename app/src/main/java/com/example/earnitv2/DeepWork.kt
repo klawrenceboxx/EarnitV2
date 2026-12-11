@@ -134,6 +134,12 @@ object DeepWorkStore {
     fun linkedRuleId(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LINKED, null)
 
+    /** The rule Deep Work earns for: the one linked in its settings, else the first Earn Reward Time rule. */
+    fun earningRule(context: Context): EarnItRuleStore.Rule? {
+        val rules = EarnItRuleStore.getRules(context)
+        return deepWorkEarningRule(rules, linkedRuleId(context))
+    }
+
     fun standaloneBlockedPackages(context: Context): Set<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet("standalone_blocked", emptySet())
@@ -161,7 +167,7 @@ object DeepWorkStore {
         phase = DeepWorkPhase.Preparing,
         goalSeconds = goal,
         preparationEndsElapsedRealtime = SystemClock.elapsedRealtime() + 3_000,
-        linkedRuleId = linkedRuleId(context),
+        linkedRuleId = earningRule(context)?.id,
         sessionId = java.util.UUID.randomUUID().toString(),
         plannedBlockId = plannedBlockId
     ).also { save(context, it) }
@@ -222,6 +228,17 @@ object DeepWorkStore {
         save(context, DeepWorkSession())
         return creditedSeconds
     }
+}
+
+internal fun deepWorkEarningRule(rules: List<EarnItRuleStore.Rule>, linkedId: String?): EarnItRuleStore.Rule? =
+    rules.firstOrNull { it.id == linkedId && supportsDeepWorkEarning(it.type) }
+        ?: rules.firstOrNull { supportsDeepWorkEarning(it.type) }
+
+/** Earned Reward Time as a ticking clock, e.g. "+1:05". */
+internal fun formatDeepWorkEarnedClock(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0L)
+    return if (safe >= 3600) "+%d:%02d:%02d".format(safe / 3600, (safe % 3600) / 60, safe % 60)
+    else "+%d:%02d".format(safe / 60, safe % 60)
 }
 
 internal fun supportsDeepWorkEarning(type: EarnItRuleStore.RuleType): Boolean = type == EarnItRuleStore.RuleType.EarnRewardTime
@@ -413,7 +430,7 @@ private fun StepperButton(label: String, enabled: Boolean, onClick: () -> Unit) 
     Box(Modifier.fillMaxSize().padding(28.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(22.dp)){
         Icon(Icons.Rounded.Star,null,Modifier.size(72.dp));when(phase){
             DeepWorkPhase.Preparing->{Text("Starting Deep Work",style=MaterialTheme.typography.headlineMedium);Text("Put your phone down and focus",textAlign=TextAlign.Center);Text((((session.preparationEndsElapsedRealtime-ne)/1000)+1).coerceAtLeast(1).toString(),style=MaterialTheme.typography.displayLarge);Text(if(context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)"Do Not Disturb turning on…" else "Do Not Disturb access not granted")}
-            DeepWorkPhase.Active->{Text("Deep Work Active");Text(formatDeepWorkDuration(remaining?:elapsed),style=MaterialTheme.typography.displayLarge);Text(if(remaining==null)"elapsed" else "remaining");if(linkedRule!=null){Text("Earning Reward Time for: ${linkedRule.productiveName}");Text("+${formatDeepWorkReward(rewardSeconds)} Reward Time earned")};OutlinedButton({onFinish(eligibleDeepWorkSeconds(session,elapsed))}){Text("End Session")}}
+            DeepWorkPhase.Active->{Text("Deep Work Active");Text(formatDeepWorkDuration(remaining?:elapsed),style=MaterialTheme.typography.displayLarge);Text(if(remaining==null)"elapsed" else "remaining");if(linkedRule!=null){Text(formatDeepWorkEarnedClock(rewardSeconds),style=MaterialTheme.typography.displayMedium,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold);Text("Reward Time earned for ${linkedRule.displayName}",textAlign=TextAlign.Center,color=MaterialTheme.colorScheme.onSurfaceVariant)};OutlinedButton({onFinish(eligibleDeepWorkSeconds(session,elapsed))}){Text("End Session")}}
             DeepWorkPhase.GoalComplete->{Text("Goal Complete!",style=MaterialTheme.typography.headlineMedium);Text("Saving your Reward Time...",textAlign=TextAlign.Center)}
             else->Unit
         }
