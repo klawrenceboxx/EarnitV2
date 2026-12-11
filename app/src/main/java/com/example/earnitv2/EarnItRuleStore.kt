@@ -66,8 +66,13 @@ object EarnItRuleStore {
         val blockedDomains: List<String> = emptyList(),
         val requiresDailyCommitment: Boolean = false,
         val lastActivatedAtMillis: Long = 0L,
-        val inactiveReason: RuleInactiveReason = RuleInactiveReason.None
+        val inactiveReason: RuleInactiveReason = RuleInactiveReason.None,
+        /** Optional name the person gave the Rule. Blank means "use the first locked app". */
+        val name: String = ""
     ) {
+        val displayName: String = name.trim().ifBlank {
+            blockedApps.firstOrNull()?.name ?: blockedDomains.firstOrNull() ?: "Rule"
+        }
         val normalizedBlockedDomains: List<String> = blockedDomains
             .mapNotNull(DomainNormalizer::normalize)
             .distinct()
@@ -502,6 +507,8 @@ object EarnItRuleStore {
             .ifEmpty { allDays.toSet() }
     }
 
+    const val MAX_RULE_NAME_LENGTH = 40
+
     internal fun encodeRules(rules: List<Rule>): String {
         return rules.joinToString(RULE_RECORD_SEPARATOR) { rule ->
             listOf(
@@ -521,7 +528,8 @@ object EarnItRuleStore {
                 encodeBlockedDomains(rule.normalizedBlockedDomains),
                 rule.lastActivatedAtMillis.toString(),
                 rule.inactiveReason.name,
-                rule.requiresDailyCommitment.toString()
+                rule.requiresDailyCommitment.toString(),
+                rule.name.trim()
             ).joinToString(RULE_FIELD_SEPARATOR) { encodeField(it) }
         }
     }
@@ -559,6 +567,7 @@ object EarnItRuleStore {
                     RuleInactiveReason.entries.firstOrNull { it.name == rawReason }
                 } ?: RuleInactiveReason.None
                 val requiresDailyCommitment = fields.getOrNull(16)?.toBooleanStrictOrNull() ?: false
+                val name = fields.getOrNull(17).orEmpty().take(MAX_RULE_NAME_LENGTH)
                 Rule(
                     id = id,
                     productivePackage = productivePackage,
@@ -576,7 +585,8 @@ object EarnItRuleStore {
                     blockedDomains = blockedDomains,
                     requiresDailyCommitment = requiresDailyCommitment && type == RuleType.CompleteToUnlock,
                     lastActivatedAtMillis = lastActivatedAtMillis,
-                    inactiveReason = inactiveReason
+                    inactiveReason = inactiveReason,
+                    name = name
                 )
             }
             .distinctBy { it.id }

@@ -19,7 +19,11 @@ class ChromeBrowserAdapter : BrowserAdapter {
     override fun currentPage(root: AccessibilityNodeInfo?): BrowserPage? {
         root ?: return null
         addressBarIds.forEach { id ->
-            root.findAccessibilityNodeInfosByViewId(id).firstNotNullOfOrNull { node ->
+            val nodes = root.findAccessibilityNodeInfosByViewId(id)
+            // While the address bar has focus the person is still typing, and Chrome's autocomplete
+            // fills in a whole site name after one letter. Only judge the page once they have gone to it.
+            if (nodes.any { it.isFocused }) return null
+            nodes.firstNotNullOfOrNull { node ->
                 parseAddressBarText(node.text?.toString() ?: node.contentDescription?.toString())
             }?.let { return BrowserPage(CHROME_PACKAGE, it) }
         }
@@ -63,6 +67,7 @@ class ChromeBrowserAdapter : BrowserAdapter {
         while (queue.isNotEmpty() && visited++ < MAX_FALLBACK_NODES) {
             val node = queue.removeFirst()
             val likelyAddressBar = node.isEditable || node.viewIdResourceName?.contains("url_bar") == true
+            if (likelyAddressBar && node.isFocused) return null
             if (likelyAddressBar) {
                 parseAddressBarText(node.text?.toString() ?: node.contentDescription?.toString())?.let { return it }
             }

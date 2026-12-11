@@ -353,14 +353,23 @@ private fun HomeEmptyState(onAddRule: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(text = "No Rules yet", style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = "Create a Rule to start earning access to your\nReward Apps.",
-            style = MaterialTheme.typography.bodyMedium
+            text = "No rules yet",
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
-        Button(onClick = onAddRule) {
-            Text(text = "Create First Rule")
-        }
+        Text(
+            text = "Create a rule to start earning time in the apps you lock.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        )
+        PrimaryPillButton(
+            text = "Create your first rule",
+            onClick = onAddRule,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+        )
     }
 }
 
@@ -384,6 +393,7 @@ private fun LiveRuleCard(
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             RuleCardHeader(ruleType = homeRule.rule.type)
+            Text(text = homeRule.rule.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             RuleCardStatus(
                 primaryText = homeRule.primaryText,
                 secondaryText = homeRule.secondaryText,

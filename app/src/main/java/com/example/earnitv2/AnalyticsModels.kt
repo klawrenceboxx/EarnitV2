@@ -130,6 +130,24 @@ object AnalyticsPeriods {
         return AnalyticsPeriod(start, start + (current.endMillis - current.startMillis), listOf(previousDate))
     }
 
+    /** The Monday to Sunday week holding [date]. The current week runs to now; future days stay empty. */
+    fun week(date: LocalDate, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): AnalyticsPeriod {
+        val monday = weekStart(date)
+        val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+        val nextMonday = monday.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+        return AnalyticsPeriod(start, minOf(nowMillis, nextMonday), (0L..6L).map(monday::plusDays))
+    }
+
+    /** The week before, cut to the same elapsed time so a half-finished week compares fairly. */
+    fun previousWeek(date: LocalDate, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): AnalyticsPeriod {
+        val current = week(date, nowMillis, zone)
+        val monday = weekStart(date).minusDays(7)
+        val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+        return AnalyticsPeriod(start, start + (current.endMillis - current.startMillis), (0L..6L).map(monday::plusDays))
+    }
+
+    fun weekStart(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value - 1).toLong())
+
     private fun period(first: LocalDate, last: LocalDate, zone: ZoneId, nowMillis: Long) = AnalyticsPeriod(
         startMillis = first.atStartOfDay(zone).toInstant().toEpochMilli(),
         endMillis = nowMillis,

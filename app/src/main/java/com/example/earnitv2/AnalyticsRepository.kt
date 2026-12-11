@@ -18,12 +18,12 @@ class AnalyticsRepository(private val context: Context) {
         val current = if (range == AnalyticsRange.Today) {
             AnalyticsPeriods.selectedDay(selectedDate, nowMillis, zone)
         } else {
-            AnalyticsPeriods.current(range, nowMillis, zone)
+            AnalyticsPeriods.week(selectedDate, nowMillis, zone)
         }
         val previous = if (range == AnalyticsRange.Today) {
             AnalyticsPeriods.previousDay(selectedDate, nowMillis, zone)
         } else {
-            AnalyticsPeriods.previous(range, nowMillis, zone)
+            AnalyticsPeriods.previousWeek(selectedDate, nowMillis, zone)
         }
         val manager = context.getSystemService(UsageStatsManager::class.java)
         val allSlices = queryForegroundSlices(manager, previous.startMillis, current.endMillis)

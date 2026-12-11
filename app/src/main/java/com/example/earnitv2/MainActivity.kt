@@ -1200,6 +1200,7 @@ class MainActivity : ComponentActivity() {
         selectedRequirementMinutes = 10
         editingRequirementIndex = null
         selectedRatio = rule.rewardSecondsPerProductiveSecond
+        RuleBuilderDraft.name = rule.name
         selectedActiveDays = rule.activeDays
         selectedTimeWindows = rule.effectiveTimeWindows
         selectedStartMinute = selectedTimeWindows.first().startMinute
@@ -1638,7 +1639,9 @@ class MainActivity : ComponentActivity() {
             requirements = if (editingRule.type == EarnItRuleStore.RuleType.CompleteToUnlock) selectedRequirements else emptyList(),
             blockedDomains = selectedBlockedDomains,
             lastActivatedAtMillis = editingRule.lastActivatedAtMillis,
-            inactiveReason = editingRule.inactiveReason
+            inactiveReason = editingRule.inactiveReason,
+            requiresDailyCommitment = editingRule.requiresDailyCommitment,
+            name = RuleBuilderDraft.name.trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH)
         )
         if (builderEntryContext == RuleBuilderEntryContext.Edit && isRuleProtected(editingRule)) {
             val comparison = RuleRestrictionPolicy.compare(editingRule, rule)

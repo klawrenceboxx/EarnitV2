@@ -370,7 +370,7 @@ private fun RuleStrictModeStatusRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = "\u25C7", modifier = Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleLarge)
+            StrictShieldTile(size = 36)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text = status.title, style = MaterialTheme.typography.titleSmall)
                 Text(text = status.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -912,7 +912,7 @@ private fun WebsiteDomainList(domains: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("Websites", style = MaterialTheme.typography.titleSmall)
         domains.take(6).forEach { domain ->
-            Text("🌐  $domain", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("🌐  ${websiteLabel(domain)}", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (domains.size > 6) Text("+${domains.size - 6} more", style = MaterialTheme.typography.bodySmall)
     }

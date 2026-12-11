@@ -21,6 +21,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -145,13 +151,13 @@ internal fun PickedAppsField(
     domains: List<String> = emptyList(),
     emptyLabel: String,
     dashedWhenEmpty: Boolean,
-    layout: PickedIconLayout,
+    layout: PickedIconLayout = PickedIconLayout.InBox,
     onClick: () -> Unit
 ) {
     val empty = apps.isEmpty() && domains.isEmpty()
     val outline = MaterialTheme.colorScheme.outline
     val shape = RoundedCornerShape(14.dp)
-    val names = apps.map { it.name } + domains
+    val names = apps.map { it.name } + domains.map(::websiteLabel)
     val summary = when {
         names.isEmpty() -> ""
         names.size <= 2 -> names.joinToString(", ")
@@ -207,7 +213,7 @@ internal fun PickedAppsField(
         if (!empty && layout == PickedIconLayout.Below) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 apps.forEach { app -> PickedChip(label = app.name) { EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 22.dp) } }
-                domains.forEach { domain -> PickedChip(label = domain) { DomainGlyph(domain = domain, size = 22) } }
+                domains.forEach { domain -> PickedChip(label = websiteLabel(domain)) { DomainGlyph(domain = domain, size = 22) } }
             }
         }
     }
@@ -247,7 +253,7 @@ private fun DomainGlyph(domain: String, size: Int) {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = domain.firstOrNull()?.uppercase() ?: "W",
+            text = if (WebsiteCategory.fromToken(domain) != null) "18" else domain.firstOrNull()?.uppercase() ?: "W",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -298,14 +304,68 @@ internal fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChe
     }
 }
 
-/** Step 2 for Earn Reward Time: everything about the exchange on one screen. */
+/** Holds the rule name while the builder is open; MainActivity reads it on save. */
+internal object RuleBuilderDraft {
+    var name by mutableStateOf("")
+}
+
+/** A column of numbered sections with a divider between each, so one screen reads as clear chunks. */
+@Composable
+internal fun BuilderSections(content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(22.dp), content = content)
+}
+
+@Composable
+internal fun BuilderSection(number: Int, title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (number > 1) {
+            HorizontalDivider(
+                modifier = Modifier.padding(bottom = 10.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = number.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+        }
+        if (subtitle != null) {
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        content()
+    }
+}
+
+@Composable
+internal fun RuleNameSection(number: Int, value: String, onValueChange: (String) -> Unit, placeholder: String) {
+    BuilderSection(number = number, title = "Name it", subtitle = "Optional. Shows on your home screen.") {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(placeholder) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Step 2 for Earn Reward Time: everything about the exchange on one screen, in numbered chunks. */
 @Composable
 internal fun EarnRewardSetupStep(
+    ruleName: String,
+    onRuleNameChange: (String) -> Unit,
     earnApps: List<EarnItAppUiState>,
     rewardApps: List<EarnItAppUiState>,
     rewardDomains: List<String>,
     selectedRatio: Int,
-    iconLayout: PickedIconLayout,
     deepWorkCounts: Boolean,
     deepWorkNote: String?,
     showDeepWorkToggle: Boolean,
@@ -314,45 +374,41 @@ internal fun EarnRewardSetupStep(
     onSelectRatio: (Int) -> Unit,
     onDeepWorkChange: (Boolean) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Time in these apps earns time")
+    BuilderSections {
+        RuleNameSection(number = 1, value = ruleName, onValueChange = onRuleNameChange, placeholder = "e.g. Duolingo for TikTok")
+        BuilderSection(number = 2, title = "Time in these apps earns time") {
             PickedAppsField(
                 apps = earnApps,
                 emptyLabel = "Choose apps that earn",
                 dashedWhenEmpty = true,
-                layout = iconLayout,
                 onClick = onOpenEarnPicker
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Every 10 min earns")
+        BuilderSection(number = 3, title = "Every 10 min earns") {
             SegmentedChoice(
                 options = EarnItRuleStore.allowedRatios,
                 selected = selectedRatio,
                 label = ::ratioChoiceLabel,
                 onSelect = onSelectRatio
             )
+            if (showDeepWorkToggle) {
+                ToggleRow(
+                    title = "Count Deep Work toward earning",
+                    subtitle = deepWorkNote ?: "Deep Work sessions earn at the same rate.",
+                    checked = deepWorkCounts,
+                    onCheckedChange = onDeepWorkChange
+                )
+            }
         }
-        if (showDeepWorkToggle) {
-            ToggleRow(
-                title = "Count Deep Work toward earning",
-                subtitle = deepWorkNote ?: "Deep Work sessions earn at the same rate.",
-                checked = deepWorkCounts,
-                onCheckedChange = onDeepWorkChange
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Spend it on")
+        BuilderSection(number = 4, title = "Spend it on") {
             PickedAppsField(
                 apps = rewardApps,
                 domains = rewardDomains,
                 emptyLabel = "Choose apps to lock",
                 dashedWhenEmpty = true,
-                layout = iconLayout,
                 onClick = onOpenLockPicker
             )
+            PlainWordsCard(text = plainWordsExchange(earnApps.map { it.name }, selectedRatio))
         }
-        PlainWordsCard(text = plainWordsExchange(earnApps.map { it.name }, selectedRatio))
     }
 }

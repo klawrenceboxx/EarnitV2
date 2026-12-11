@@ -171,3 +171,21 @@ private val UTILITIES_KEYWORDS = listOf(
     "calculator", "clock", "weather", "maps", "files", "settings", "authenticator",
     "scanner", "vpn", "password"
 )
+
+/** One collapsible section of the app picker. A null category holds the apps no category fits. */
+data class AppPickerGroup(val category: AppPickerCategory?, val label: String, val apps: List<EarnItRuleStore.LaunchableApp>)
+
+/** "All apps" first, then each category that has apps, then "Other" for the rest. */
+fun groupAppsByCategory(apps: List<EarnItRuleStore.LaunchableApp>): List<AppPickerGroup> {
+    val sorted = apps.sortedBy { it.name.lowercase() }
+    val byCategory = sorted.groupBy { classifyLaunchableApp(it) }
+    val categories = AppPickerCategory.entries
+        .filter { it != AppPickerCategory.All }
+        .mapNotNull { category -> byCategory[category]?.let { AppPickerGroup(category, category.label, it) } }
+    val other = byCategory[null].orEmpty()
+    return buildList {
+        if (sorted.isNotEmpty()) add(AppPickerGroup(AppPickerCategory.All, "All apps", sorted))
+        addAll(categories)
+        if (other.isNotEmpty()) add(AppPickerGroup(null, "Other", other))
+    }
+}

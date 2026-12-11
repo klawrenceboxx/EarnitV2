@@ -358,7 +358,7 @@ internal fun EarnItSettings(
             )
             SettingsDivider()
             SettingsRow(
-                leading = { GlyphTile("\u25C7", StrictLavender) },
+                leading = { StrictShieldTile() },
                 title = "Strict Mode",
                 trailingText = strictModeSettingsBadge(strictModeState.lifecycleState).let { if (it == "Active") "On" else it },
                 trailingColor = if (strictOn) StrictLavender else MaterialTheme.colorScheme.onSurfaceVariant,

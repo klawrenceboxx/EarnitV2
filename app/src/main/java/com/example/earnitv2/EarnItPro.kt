@@ -339,7 +339,7 @@ private fun PlanSelection(
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             PaywallFeature("∞", "Unlimited rules", "Run as many rules as your day needs.")
             PaywallFeature("◎", "Deep Work", "Focus sessions that block everything else.")
-            PaywallFeature("◇", "Strict Mode", "Lock your rules so a weak moment can't undo them.")
+            PaywallFeature("", "Strict Mode", "Lock your rules so a weak moment can't undo them.")
             PaywallFeature("▁▃▅", "Weekly insights", "See when you get distracted and what you earned.")
         }
         PlanCard(
@@ -381,7 +381,7 @@ private fun PlanSelection(
 @Composable
 private fun PaywallFeature(glyph: String, title: String, detail: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlyphTile(glyph, MaterialTheme.colorScheme.primary, size = 42)
+        if (title == "Strict Mode") StrictShieldTile(size = 42) else GlyphTile(glyph, MaterialTheme.colorScheme.primary, size = 42)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

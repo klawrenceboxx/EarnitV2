@@ -236,8 +236,10 @@ class EarnItAccessibilityService : AccessibilityService() {
                 launchBlockedActivity(deepWorkRule, deepWorkBlockedApp.name, deepWorkBlockedApp.packageName, RuleAccessEvaluator.DenialReason.OutOfRewardTime)
                 return
             }
-            if (deepWorkRule == null && foregroundPackage in DeepWorkStore.standaloneBlockedPackages(this)) {
-                val appName = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(foregroundPackage, 0)).toString() }.getOrDefault("Blocked app")
+            // During Deep Work every app that any rule locks stays blocked, not only the linked rule's apps.
+            val lockedByAnyRule = rules.firstNotNullOfOrNull { it.blockedAppForPackage(foregroundPackage) }
+            if (lockedByAnyRule != null || (deepWorkRule == null && foregroundPackage in DeepWorkStore.standaloneBlockedPackages(this))) {
+                val appName = lockedByAnyRule?.name ?: runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(foregroundPackage, 0)).toString() }.getOrDefault("Blocked app")
                 val standaloneRule = EarnItRuleStore.Rule(productivePackage = "", productiveName = "Deep Work", blockedApps = listOf(EarnItRuleStore.RuleApp(foregroundPackage, appName)), rewardSecondsPerProductiveSecond = 1, activeDays = EarnItRuleStore.allDays.toSet(), startMinute = 0, endMinute = 1_440, type = EarnItRuleStore.RuleType.ScheduledBlock)
                 stopActiveBlockedUsage()
                 launchBlockedActivity(standaloneRule, appName, foregroundPackage, RuleAccessEvaluator.DenialReason.ScheduledBlockActive)
@@ -414,7 +416,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(websiteRedirectRetryRunnable)
         launchBlockedActivity(
             rule = pending.rule,
-            blockedAppName = pending.domain,
+            blockedAppName = websiteLabel(pending.domain),
             blockedAppPackage = null,
             reason = pending.reason,
             ignoreDebounce = pending.ignoreDebounce,

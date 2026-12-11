@@ -43,6 +43,8 @@ export function ruleToPayload(rule) {
     windows: rule.timeWindows.map((w) => ({ start: w.startMinute, end: w.endMinute })),
     requirements: rule.requirements.map((r) => ({ id: r.id, name: r.name, seconds: r.requiredSeconds })),
     requiresDailyCommitment: Boolean(rule.requiresDailyCommitment),
+    // Only named rules carry a name, so unnamed rules keep the payload they always had.
+    ...(rule.name && rule.name.trim() ? { name: rule.name.trim().slice(0, 40) } : {}),
   });
 }
 
@@ -70,7 +72,7 @@ export function payloadToRule(id, payload, local = null) {
   const ratio = Number.isFinite(payload.ratio) ? payload.ratio : 1;
   const rule = makeRule({
     id,
-    name: local?.name || "",
+    name: typeof payload.name === "string" && payload.name.trim() ? payload.name.trim().slice(0, 40) : local?.name || "",
     type: payload.type,
     enabled: local ? local.enabled : true,
     blockedDomains,

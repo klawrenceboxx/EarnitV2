@@ -137,7 +137,11 @@ fun EarnItRuleBuilder(
     BackHandler(onBack = logicalBack)
     val context = LocalContext.current
     val isCreate = rule.id == "default" || rule.id.startsWith("rule_")
-    var iconLayout by remember { mutableStateOf(BuilderUiPreferences.iconLayout(context)) }
+    var ruleName by remember(rule.id) { mutableStateOf(RuleBuilderDraft.name) }
+    val onRuleNameChange: (String) -> Unit = {
+        ruleName = it.take(EarnItRuleStore.MAX_RULE_NAME_LENGTH)
+        RuleBuilderDraft.name = ruleName
+    }
     val isNewRule = remember(rule.id) { EarnItRuleStore.findRule(context, rule.id) == null }
     val linkedDeepWorkRuleId = remember(rule.id) { DeepWorkStore.linkedRuleId(context) }
     val linkedElsewhereName = remember(rule.id, linkedDeepWorkRuleId) {
@@ -160,8 +164,7 @@ fun EarnItRuleBuilder(
     val stepCount = steps.size + stepOffset - 1
     val headerTitle = when {
         currentStep == RuleBuilderStep.Schedule -> "When should it apply?"
-        rule.type == EarnItRuleStore.RuleType.EarnRewardTime && currentStep == RuleBuilderStep.Earn ->
-            if (isCreate) "Set up your rule" else "Edit your rule"
+        currentStep == steps.first() -> if (isCreate) "Set up your rule" else "Edit your rule"
         else -> null
     }
 
@@ -171,46 +174,46 @@ fun EarnItRuleBuilder(
             stepCount = stepCount,
             ruleType = rule.type,
             title = headerTitle ?: "",
-            onBack = logicalBack,
-            trailing = if (rule.type == EarnItRuleStore.RuleType.EarnRewardTime && currentStep == RuleBuilderStep.Earn) {
-                {
-                    IconLayoutToggle(layout = iconLayout, onChange = {
-                        iconLayout = it
-                        BuilderUiPreferences.setIconLayout(context, it)
-                    })
-                }
-            } else null
+            onBack = logicalBack
         )
-        if (rule.type != EarnItRuleStore.RuleType.EarnRewardTime && currentStep != RuleBuilderStep.Review) {
-            RuleSoFar(
-                draft = draft,
-                ruleType = rule.type,
-                requirements = selectedRequirements
-            )
-        }
 
         when (currentStep) {
             RuleBuilderStep.Earn -> if (rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
-                RequirementsStep(
-                    apps = apps,
-                    requirements = selectedRequirements,
-                    selectedPackage = selectedRequirementPackage,
-                    selectedMinutes = selectedRequirementMinutes,
-                    editingIndex = editingRequirementIndex,
-                    onOpenPicker = onOpenRequirementPicker,
-                    onClosePicker = onCloseRequirementPicker,
-                    onSelectMinutes = onSelectRequirementMinutes,
-                    onSaveRequirement = onSaveRequirement,
-                    onEditRequirement = onEditRequirement,
-                    onDeleteRequirement = onDeleteRequirement
-                )
+                BuilderSections {
+                    RuleNameSection(number = 1, value = ruleName, onValueChange = onRuleNameChange, placeholder = "e.g. Study before scrolling")
+                    BuilderSection(number = 2, title = "Finish these first") {
+                        RequirementsStep(
+                            apps = apps,
+                            requirements = selectedRequirements,
+                            selectedPackage = selectedRequirementPackage,
+                            selectedMinutes = selectedRequirementMinutes,
+                            editingIndex = editingRequirementIndex,
+                            onOpenPicker = onOpenRequirementPicker,
+                            onClosePicker = onCloseRequirementPicker,
+                            onSelectMinutes = onSelectRequirementMinutes,
+                            onSaveRequirement = onSaveRequirement,
+                            onEditRequirement = onEditRequirement,
+                            onDeleteRequirement = onDeleteRequirement
+                        )
+                    }
+                    BuilderSection(number = 3, title = "Then these apps unlock") {
+                        PickedAppsField(
+                            apps = draft.selectedRewardApps,
+                            domains = selectedBlockedDomains,
+                            emptyLabel = "Choose apps to lock",
+                            dashedWhenEmpty = true,
+                            onClick = onOpenBlockedPicker
+                        )
+                    }
+                }
             } else {
                 EarnRewardSetupStep(
+                    ruleName = ruleName,
+                    onRuleNameChange = onRuleNameChange,
                     earnApps = draft.selectedEarnApps,
                     rewardApps = draft.selectedRewardApps,
                     rewardDomains = selectedBlockedDomains,
                     selectedRatio = selectedRatio,
-                    iconLayout = iconLayout,
                     deepWorkCounts = deepWorkCounts,
                     deepWorkNote = if (!deepWorkCounts && linkedElsewhereName != null) {
                         "Deep Work earns through $linkedElsewhereName now. Turn on to move it here."
@@ -222,14 +225,29 @@ fun EarnItRuleBuilder(
                     onDeepWorkChange = { deepWorkCounts = it }
                 )
             }
-            RuleBuilderStep.Reward -> RewardStep(
-                rule = rule,
-                apps = apps,
-                selectedBlockedPackages = selectedBlockedPackages,
-                selectedBlockedDomains = selectedBlockedDomains,
-                onOpenBlockedPicker = onOpenBlockedPicker,
-                ruleType = rule.type
-            )
+            RuleBuilderStep.Reward -> if (rule.type == EarnItRuleStore.RuleType.ScheduledBlock) {
+                BuilderSections {
+                    RuleNameSection(number = 1, value = ruleName, onValueChange = onRuleNameChange, placeholder = "e.g. No phone after 10 PM")
+                    BuilderSection(number = 2, title = "Block these apps and websites") {
+                        PickedAppsField(
+                            apps = draft.selectedRewardApps,
+                            domains = selectedBlockedDomains,
+                            emptyLabel = "Choose what to block",
+                            dashedWhenEmpty = true,
+                            onClick = onOpenBlockedPicker
+                        )
+                    }
+                }
+            } else {
+                RewardStep(
+                    rule = rule,
+                    apps = apps,
+                    selectedBlockedPackages = selectedBlockedPackages,
+                    selectedBlockedDomains = selectedBlockedDomains,
+                    onOpenBlockedPicker = onOpenBlockedPicker,
+                    ruleType = rule.type
+                )
+            }
             RuleBuilderStep.Exchange -> ExchangeStep(
                 rule = rule,
                 selectedRatio = selectedRatio,
@@ -373,6 +391,19 @@ internal fun RewardTargetPickerSurface(
             }
             Text("Add websites", style = MaterialTheme.typography.headlineMedium)
             Text("Protected websites share this Rule's Reward Time and schedule. Chrome is supported first.")
+            Text("Block a whole category", style = MaterialTheme.typography.titleSmall)
+            WebsiteCategory.entries.forEach { category ->
+                val on = category.token in selectedDomains
+                ToggleRow(
+                    title = category.label,
+                    subtitle = category.description,
+                    checked = on,
+                    onCheckedChange = { checked ->
+                        onDomainsChange(if (checked) (selectedDomains + category.token).distinct() else selectedDomains - category.token)
+                    }
+                )
+            }
+            Text("Or add a single site", style = MaterialTheme.typography.titleSmall)
             if (!accessibilityEnabled) {
                 Text(
                     "Accessibility access is off, so websites are not currently protected. You can still configure them.",
@@ -398,7 +429,7 @@ internal fun RewardTargetPickerSurface(
                 if (result.error == null) { onDomainsChange(result.domains); input = "" }
             }, modifier = Modifier.fillMaxWidth()) { Text("Add") }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(selectedDomains, key = { it }) { domain ->
+                items(selectedDomains.filter { WebsiteCategory.fromToken(it) == null }, key = { it }) { domain ->
                     Card(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("🌐  $domain", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -627,10 +658,7 @@ private fun RequirementsStep(
     val selectedName = selectedPackage?.let { namesByPackage[it] }
     val editorOpen = selectedPackage != null || editingIndex != null
 
-    EditorSection(
-        title = "What must you complete?",
-        helperText = "Add one or more requirements. All requirements must be completed."
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (requirements.isEmpty() && !editorOpen) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -870,9 +898,9 @@ private fun builderStepsFor(ruleType: EarnItRuleStore.RuleType): List<RuleBuilde
             RuleBuilderStep.Earn,
             RuleBuilderStep.Schedule
         )
+        // Complete to Unlock puts the name, requirements and locked apps on one sectioned screen.
         EarnItRuleStore.RuleType.CompleteToUnlock -> listOf(
             RuleBuilderStep.Earn,
-            RuleBuilderStep.Reward,
             RuleBuilderStep.Schedule
         )
         EarnItRuleStore.RuleType.ScheduledBlock -> listOf(
@@ -1046,10 +1074,12 @@ internal fun BuilderAppPickerSurface(
     saveEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    var selectedCategory by remember(title) { mutableStateOf(AppPickerCategory.All) }
-    val visibleApps = remember(apps, selectedCategory, searchQuery) {
-        filterLaunchableApps(apps, selectedCategory, searchQuery)
+    val visibleApps = remember(apps, searchQuery) {
+        filterLaunchableApps(apps, AppPickerCategory.All, searchQuery)
     }
+    val groups = remember(apps) { groupAppsByCategory(apps) }
+    // Every section starts collapsed so the category list fits on one screen, like the iOS picker.
+    var expanded by remember(title) { mutableStateOf(setOf<AppPickerCategory?>()) }
     BackHandler(onBack = onBack)
 
     Column(
@@ -1080,18 +1110,6 @@ internal fun BuilderAppPickerSurface(
                 onValueChange = onSearchQueryChange,
                 label = searchLabel
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AppPickerCategory.entries.forEach { category ->
-                    CategoryChip(
-                        label = category.label,
-                        selected = category == selectedCategory,
-                        onClick = { selectedCategory = category }
-                    )
-                }
-            }
             Text(
                 text = if (multiSelect) {
                     selectedAppCountLabel(selectedPackages.size)
@@ -1113,13 +1131,13 @@ internal fun BuilderAppPickerSurface(
                 loading && apps.isEmpty() -> item {
                     Text(text = "Loading apps...", style = MaterialTheme.typography.bodyMedium)
                 }
-                visibleApps.isEmpty() -> item {
+                searchQuery.isNotBlank() && visibleApps.isEmpty() -> item {
                     Text(
-                        text = appPickerEmptyText(selectedCategory, searchQuery),
+                        text = appPickerEmptyText(AppPickerCategory.All, searchQuery),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                else -> items(visibleApps, key = { it.packageName }) { app ->
+                searchQuery.isNotBlank() -> items(visibleApps, key = { it.packageName }) { app ->
                     BuilderAppRow(
                         app = app,
                         selected = app.packageName in selectedPackages,
@@ -1127,6 +1145,41 @@ internal fun BuilderAppPickerSurface(
                         enabled = app.packageName !in disabledPackages,
                         onClickApp = onToggleApp
                     )
+                }
+                else -> groups.forEach { group ->
+                    val isOpen = group.category in expanded
+                    val selectable = group.apps.filter { it.packageName !in disabledPackages }
+                    val selectedInGroup = group.apps.count { it.packageName in selectedPackages }
+                    item(key = "header_${group.label}") {
+                        PickerCategoryHeader(
+                            label = group.label,
+                            appCount = group.apps.size,
+                            selectedCount = selectedInGroup,
+                            expanded = isOpen,
+                            allSelected = multiSelect && selectable.isNotEmpty() && selectable.all { it.packageName in selectedPackages },
+                            showSelectAll = multiSelect && group.category != AppPickerCategory.All,
+                            onToggleExpanded = {
+                                expanded = if (isOpen) expanded - group.category else expanded + group.category
+                            },
+                            onToggleAll = {
+                                val allOn = selectable.all { it.packageName in selectedPackages }
+                                selectable
+                                    .filter { (it.packageName in selectedPackages) == allOn }
+                                    .forEach { onToggleApp(it.packageName) }
+                            }
+                        )
+                    }
+                    if (isOpen) {
+                        items(group.apps, key = { "${group.label}_${it.packageName}" }) { app ->
+                            BuilderAppRow(
+                                app = app,
+                                selected = app.packageName in selectedPackages,
+                                multiSelect = multiSelect,
+                                enabled = app.packageName !in disabledPackages,
+                                onClickApp = onToggleApp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1403,6 +1456,48 @@ private fun BuilderAppList(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PickerCategoryHeader(
+    label: String,
+    appCount: Int,
+    selectedCount: Int,
+    expanded: Boolean,
+    allSelected: Boolean,
+    showSelectAll: Boolean,
+    onToggleExpanded: () -> Unit,
+    onToggleAll: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .clickable(onClick = onToggleExpanded)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            .heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (expanded) "\u25BE" else "\u25B8",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.size(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = if (selectedCount > 0) "$selectedCount of $appCount selected" else "$appCount ${if (appCount == 1) "app" else "apps"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (showSelectAll) {
+            Checkbox(checked = allSelected, onCheckedChange = { onToggleAll() })
         }
     }
 }
@@ -2204,7 +2299,7 @@ private fun canContinue(
     return when (step) {
         RuleBuilderStep.Earn -> when (ruleType) {
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty() && draft.hasProtectedTargets()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty() && draft.hasProtectedTargets()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Reward -> draft.hasProtectedTargets()

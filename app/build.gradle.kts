@@ -85,6 +85,13 @@ android {
     }
 }
 
+// The internal build on the test phone reads as v2.1 so it can't be mistaken for the Play build.
+androidComponents {
+    onVariants(selector().withBuildType("internal")) { variant ->
+        variant.outputs.forEach { it.versionName.set("2.1-internal") }
+    }
+}
+
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.17.0"))
     implementation("com.google.firebase:firebase-analytics")

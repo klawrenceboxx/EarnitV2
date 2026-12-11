@@ -263,6 +263,8 @@ internal object RuleSyncCodec {
             )
         }
         payload["requiresDailyCommitment"] = rule.requiresDailyCommitment
+        // Only named Rules carry a name, so unnamed Rules keep the payload they always had.
+        rule.name.trim().takeIf { it.isNotEmpty() }?.let { payload["name"] = it }
         return SyncJson.encode(SyncJson.canonicalize(payload))
     }
 
@@ -314,7 +316,8 @@ internal object RuleSyncCodec {
             timeWindows = windows,
             blockedDomains = blockedDomains,
             requiresDailyCommitment = payload["requiresDailyCommitment"] == true &&
-                type == EarnItRuleStore.RuleType.CompleteToUnlock
+                type == EarnItRuleStore.RuleType.CompleteToUnlock,
+            name = ((payload["name"] as? String) ?: "").trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH)
         )
     }
 

@@ -289,3 +289,16 @@ internal fun StatusPill(text: String, color: Color, modifier: Modifier = Modifie
 
 @Composable
 internal fun RowScope.Spacer1() = Box(modifier = Modifier.weight(1f))
+
+/** The Strict Mode shield, shown wherever Strict Mode appears. */
+@Composable
+internal fun StrictShieldTile(size: Int = 40) {
+    IconTile(tint = com.kaleel.earnitv2.ui.theme.StrictLavender, size = size) {
+        androidx.compose.material3.Icon(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_shield),
+            contentDescription = null,
+            tint = com.kaleel.earnitv2.ui.theme.StrictLavender,
+            modifier = Modifier.size((size * 0.55f).dp)
+        )
+    }
+}

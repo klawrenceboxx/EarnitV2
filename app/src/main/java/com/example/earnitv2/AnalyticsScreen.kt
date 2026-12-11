@@ -109,6 +109,8 @@ fun AnalyticsScreen(
         }
         if (range == AnalyticsRange.Today) {
             item { AnalyticsDateNavigator(selectedDate, onDateChange) }
+        } else {
+            item { AnalyticsWeekNavigator(selectedDate, onDateChange) }
         }
         when (state) {
             AnalyticsUiState.Loading -> item { AnalyticsLoadingState() }
@@ -206,6 +208,75 @@ private fun AnalyticsDateNavigator(
                 modifier = Modifier.semantics { contentDescription = "Next day" }
             ) { Text("›", style = MaterialTheme.typography.headlineSmall) }
         }
+    }
+}
+
+@Composable
+private fun AnalyticsWeekNavigator(
+    selectedDate: LocalDate,
+    onDateChange: (LocalDate) -> Unit
+) {
+    val today = LocalDate.now()
+    val thisWeek = AnalyticsPeriods.weekStart(today)
+    val shownWeek = AnalyticsPeriods.weekStart(selectedDate)
+    val canGoForward = shownWeek < thisWeek
+    // Moving forward lands on the same weekday, but never past today.
+    val forward = { if (canGoForward) onDateChange(minOf(selectedDate.plusWeeks(1), today)) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(selectedDate, today) {
+                var drag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = 0f },
+                    onHorizontalDrag = { change, amount -> change.consume(); drag += amount },
+                    onDragEnd = {
+                        if (drag <= -64f) onDateChange(selectedDate.minusWeeks(1))
+                        else if (drag >= 64f) forward()
+                    }
+                )
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = { onDateChange(selectedDate.minusWeeks(1)) },
+                modifier = Modifier.semantics { contentDescription = "Previous week" }
+            ) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
+            Text(
+                analyticsWeekLabel(shownWeek, thisWeek),
+                Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.SemiBold
+            )
+            TextButton(
+                onClick = forward,
+                enabled = canGoForward,
+                modifier = Modifier.semantics { contentDescription = "Next week" }
+            ) { Text("›", style = MaterialTheme.typography.headlineSmall) }
+        }
+    }
+}
+
+internal fun analyticsWeekLabel(
+    monday: LocalDate,
+    thisMonday: LocalDate,
+    locale: Locale = Locale.getDefault()
+): String {
+    val sunday = monday.plusDays(6)
+    val start = monday.format(DateTimeFormatter.ofPattern("MMM d", locale))
+    val end = if (sunday.month == monday.month) sunday.dayOfMonth.toString()
+        else sunday.format(DateTimeFormatter.ofPattern("MMM d", locale))
+    val span = "$start – $end"
+    return when (monday) {
+        thisMonday -> "This week, $span"
+        thisMonday.minusWeeks(1) -> "Last week, $span"
+        else -> span
     }
 }
 

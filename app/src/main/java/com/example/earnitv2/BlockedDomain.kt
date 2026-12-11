@@ -43,6 +43,7 @@ object DomainMatcher {
     fun matches(blockedDomain: String, currentHost: String): Boolean {
         val blocked = DomainNormalizer.normalize(blockedDomain) ?: return false
         val current = normalizeObservedHost(currentHost) ?: return false
+        WebsiteCategory.fromToken(blocked)?.let { return it.matches(current) }
         return current == blocked || current.endsWith(".$blocked")
     }
 
@@ -51,5 +52,54 @@ object DomainMatcher {
         val withScheme = if (raw.contains("://")) raw else "https://$raw"
         val host = runCatching { URI(withScheme).host }.getOrNull() ?: return null
         return runCatching { IDN.toASCII(host.trimEnd('.'), IDN.USE_STD3_ASCII_RULES).lowercase() }.getOrNull()
+    }
+}
+
+/**
+ * A whole kind of website, blocked without listing each site. It is stored on a Rule as a reserved
+ * domain token (for example "category-adult.earnit"), so storage and Cloud Sync carry it like any domain.
+ */
+enum class WebsiteCategory(val token: String, val label: String, val description: String) {
+    Adult("category-adult.earnit", "All adult sites", "Porn and other adult sites, found by name, not one by one.");
+
+    fun matches(host: String): Boolean = when (this) {
+        Adult -> AdultSites.matches(host)
+    }
+
+    companion object {
+        fun fromToken(domain: String): WebsiteCategory? = entries.firstOrNull { it.token == domain }
+    }
+}
+
+/** How a stored website reads in the UI: a category reads as its label, a domain as itself. */
+fun websiteLabel(domain: String): String = WebsiteCategory.fromToken(domain)?.label ?: domain
+
+internal object AdultSites {
+    private val adultTlds = setOf("xxx", "porn", "adult", "sex", "sexy")
+    private val keywords = listOf(
+        "porn", "xxx", "xvideo", "xnxx", "hentai", "nsfw", "camgirl", "camsoda", "chaturbate",
+        "redtube", "youporn", "spankbang", "xhamster", "brazzers", "onlyfans", "fansly", "rule34",
+        "nudes", "milf", "eporner", "tnaflix", "motherless", "stripchat", "bongacams", "livejasmin"
+    )
+    private val domains = setOf(
+        "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com",
+        "tube8.com", "spankbang.com", "eporner.com", "tnaflix.com", "beeg.com", "porn.com",
+        "brazzers.com", "onlyfans.com", "fansly.com", "chaturbate.com", "stripchat.com",
+        "bongacams.com", "livejasmin.com", "cam4.com", "camsoda.com", "myfreecams.com",
+        "motherless.com", "hqporner.com", "txxx.com", "hclips.com", "porntrex.com", "thisvid.com",
+        "rule34.xxx", "e-hentai.org", "nhentai.net", "hanime.tv", "fapello.com", "erome.com",
+        "sxyprn.com", "daftsex.com", "ixxx.com", "youjizz.com", "drtuber.com", "sunporno.com",
+        "4tube.com", "porntube.com", "pornone.com", "realitykings.com", "bangbros.com",
+        "naughtyamerica.com", "mofos.com", "manyvids.com", "clips4sale.com", "iwantclips.com"
+    )
+    // "sex" alone would catch places like essex.ac.uk, so it only counts as a whole word in the name.
+    private val sexWord = Regex("(^|[.-])sex([.-]|$)")
+
+    fun matches(host: String): Boolean {
+        val h = host.lowercase()
+        if (h.substringAfterLast('.') in adultTlds) return true
+        if (domains.any { h == it || h.endsWith(".$it") }) return true
+        if (sexWord.containsMatchIn(h)) return true
+        return keywords.any { it in h }
     }
 }

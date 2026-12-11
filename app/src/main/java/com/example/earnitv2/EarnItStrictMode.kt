@@ -276,6 +276,7 @@ private fun StrictModeScaffold(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             FlowTopBar(leftLabel = "Back", onLeft = onBack)
+            StrictShieldTile(size = 56)
             if (pill != null) StatusPill(text = pill, color = StrictLavender)
             ScreenHeadline(title = title, subtitle = subtitle)
             content()
