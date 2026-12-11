@@ -80,18 +80,19 @@ class EarnItRuleDetailUiStateTest {
     @Test
     fun pauseReasonsUseReflectiveCopyAndOptionalOtherText() {
         assertEquals(
-            listOf(
-                "My plans changed unexpectedly",
-                "I need to handle something important right now",
-                "This Rule does not fit what I need to do today",
-                "The Rule may be too strict",
-                "Something is not working correctly",
-                "Other"
-            ),
+            listOf("Something important came up", "The rule is too strict today", "My plans changed", "Other"),
             pauseReasonOptions()
         )
         assertEquals("Other: app bug", pauseReasonValue("Other", " app bug "))
         assertEquals("Other", pauseReasonValue("Other", ""))
+    }
+
+    @Test
+    fun otherReasonNeedsTypedText() {
+        assertFalse(pauseReasonComplete(null, ""))
+        assertFalse(pauseReasonComplete("Other", "  "))
+        assertTrue(pauseReasonComplete("Other", "family"))
+        assertTrue(pauseReasonComplete("My plans changed", ""))
     }
 
     @Test

@@ -30,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +77,7 @@ class BlockedActivity : ComponentActivity() {
                 if (blockedReason == RuleAccessEvaluator.DenialReason.DailyCommitmentMissing) {
                     DailyCommitmentScreen(
                         blockedAppName = blockedAppName ?: "this app",
+                        blockedPackage = blockedPackage,
                         onCommit = { commitment, minutes, importance ->
                             BenjaminFranklinStore.saveToday(this, commitment, minutes, importance)
                             updateRuleFromIntent(intent)
@@ -401,16 +404,25 @@ fun BlockedScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            BlockedRuleHeader(
-                ruleType = presentation.ruleType,
-                title = presentation.title
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_glasses),
+                contentDescription = null,
+                modifier = Modifier.padding(top = 36.dp).width(168.dp)
             )
-            BlockedAppIdentity(
-                packageName = blockedPackage,
-                isWebsite = blockedDomain != null,
-                appName = blockedAppName,
-                description = blockedDescription(blockedReason, blockedAppName)
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${websiteLabel(blockedDomain ?: "").takeIf { blockedDomain != null } ?: blockedAppName} is locked",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = lockedReasonLine(blockedReason),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (availableRewardTimeLabel != null) {
                 Text(
                     text = availableRewardTimeLabel,
@@ -426,7 +438,7 @@ fun BlockedScreen(
             ) {
                 when (blockedReason) {
                     RuleAccessEvaluator.DenialReason.OutOfRewardTime -> {
-                        BlockedSectionTitle(presentation.sectionTitle.orEmpty(), accentColor)
+                        SectionLabel("Earn it back")
                         EarnAppsAvailable(
                             earnApps = earnApps,
                             onOpenEarnApp = onOpenEarnApp,
@@ -435,7 +447,7 @@ fun BlockedScreen(
                         )
                     }
                     RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> {
-                        BlockedSectionTitle(presentation.sectionTitle.orEmpty(), accentColor)
+                        SectionLabel("Finish these first")
                         RequirementsRemaining(
                             requirements = incompleteRequirements,
                             onOpenRequirementApp = onOpenRequirementApp,
@@ -462,6 +474,13 @@ fun BlockedScreen(
             BlockedNotNowAction(onClick = onNotNow)
         }
     }
+}
+
+internal fun lockedReasonLine(reason: RuleAccessEvaluator.DenialReason): String = when (reason) {
+    RuleAccessEvaluator.DenialReason.OutOfRewardTime -> "You're out of Reward Time. Earn more and it opens right back up."
+    RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "Finish today's requirements and it unlocks for the rest of the day."
+    RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment first."
+    RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> "Your schedule has it locked right now."
 }
 
 @Composable
@@ -595,41 +614,124 @@ fun blockedDescription(reason: RuleAccessEvaluator.DenialReason, blockedAppName:
 @Composable
 private fun DailyCommitmentScreen(
     blockedAppName: String,
+    blockedPackage: String?,
     onCommit: (String, Int, String) -> Unit,
     onNotNow: () -> Unit
 ) {
     val context = LocalContext.current
-    val monthlyGoal = remember { BenjaminFranklinStore.currentMonthlyGoal(context)?.goal }
-    val weeklyGoal = remember { BenjaminFranklinStore.currentWeeklyGoal(context)?.goal }
+    var monthlyGoal by remember { mutableStateOf(BenjaminFranklinStore.currentMonthlyGoal(context)?.goal) }
+    var weeklyGoal by remember { mutableStateOf(BenjaminFranklinStore.currentWeeklyGoal(context)?.goal) }
+    var editingGoal by remember { mutableStateOf<String?>(null) }
     var commitment by remember { mutableStateOf("") }
-    var estimatedMinutes by remember { mutableStateOf("60") }
+    var durationChoice by remember { mutableStateOf(1) }
+    var customMinutes by remember { mutableStateOf(90) }
     var importance by remember { mutableStateOf("") }
-    Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(text = "Benjamin Franklin Mode", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Before $blockedAppName can unlock, choose what good you will accomplish today.",
-            style = MaterialTheme.typography.headlineSmall
-        )
-        BfGoalContext(monthlyGoal = monthlyGoal, weeklyGoal = weeklyGoal)
-        Text(
-            text = "What good shall I do today?",
-            style = MaterialTheme.typography.titleMedium
-        )
-        TextField(value = commitment, onValueChange = { commitment = it }, label = { Text("Today's commitment") }, modifier = Modifier.fillMaxWidth())
-        TextField(value = estimatedMinutes, onValueChange = { estimatedMinutes = it.filter(Char::isDigit) }, label = { Text("Estimated duration (minutes)") }, modifier = Modifier.fillMaxWidth())
-        TextField(value = importance, onValueChange = { importance = it }, label = { Text("Why is this important? (optional)") }, modifier = Modifier.fillMaxWidth())
-        Button(
-            onClick = { onCommit(commitment.trim(), estimatedMinutes.toIntOrNull() ?: 0, importance) },
-            enabled = commitment.isNotBlank() && (estimatedMinutes.toIntOrNull() ?: 0) > 0,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Set today's commitment") }
-        TextButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth()) {
-            Text("Not now")
+    val minutes = when (durationChoice) { 0 -> 30; 1 -> 60; else -> customMinutes }
+    androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    if (blockedPackage != null) EarnItAppIcon(packageName = blockedPackage, appName = blockedAppName, size = 36.dp)
+                    SectionLabel("Benjamin Franklin Mode", color = MaterialTheme.colorScheme.primary)
+                }
+                Text("What good will you do today?", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Set it once and $blockedAppName unlocks. You'll check it off tonight.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                RedesignCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                    CommitmentGoalRow("Month", monthlyGoal) { editingGoal = "Month" }
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    CommitmentGoalRow("Week", weeklyGoal) { editingGoal = "Week" }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FieldLabel("Today I will")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = commitment,
+                        onValueChange = { commitment = it },
+                        placeholder = { Text("Finish the onboarding screens") },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FieldLabel("About how long?")
+                    SegmentedChoice(
+                        options = listOf(0, 1, 2),
+                        selected = durationChoice,
+                        label = { listOf("30 min", "1 hour", "Custom")[it] },
+                        onSelect = { durationChoice = it }
+                    )
+                    if (durationChoice == 2) MinuteStepper(minutes = customMinutes, onChange = { customMinutes = it }, max = 12 * 60)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row {
+                        FieldLabel("Why it matters ")
+                        Text("(optional)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = importance,
+                        onValueChange = { importance = it },
+                        placeholder = { Text("One line is enough") },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(Modifier.size(12.dp))
+            PrimaryPillButton(
+                text = "Commit and open $blockedAppName",
+                onClick = { onCommit(commitment.trim(), minutes, importance) },
+                enabled = commitment.isNotBlank()
+            )
+            TextButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth()) { Text("Not now") }
         }
+    }
+    editingGoal?.let { which ->
+        var draft by remember(which) { mutableStateOf((if (which == "Month") monthlyGoal else weeklyGoal).orEmpty()) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editingGoal = null },
+            title = { Text(if (which == "Month") "This month's goal" else "This week's goal") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val goal = draft.trim()
+                    if (which == "Month") {
+                        if (goal.isEmpty()) BenjaminFranklinStore.clearMonthlyGoal(context, java.time.YearMonth.now())
+                        else BenjaminFranklinStore.saveMonthlyGoal(context, java.time.YearMonth.now(), goal)
+                        monthlyGoal = goal.ifEmpty { null }
+                    } else {
+                        if (goal.isEmpty()) BenjaminFranklinStore.clearWeeklyGoal(context, java.time.LocalDate.now())
+                        else BenjaminFranklinStore.saveWeeklyGoal(context, java.time.LocalDate.now(), goal)
+                        weeklyGoal = goal.ifEmpty { null }
+                    }
+                    editingGoal = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingGoal = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun CommitmentGoalRow(label: String, goal: String?, onEdit: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(52.dp))
+        Text(
+            goal ?: "Not set",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (goal == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onEdit) { Text(if (goal == null) "Set" else "Edit") }
     }
 }
 

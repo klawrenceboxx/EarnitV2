@@ -67,45 +67,51 @@ data class PremiumGateContent(
     val title: String,
     val body: String,
     val benefits: List<String>,
-    val icon: String,
-    val iconSemantic: String
+    @androidx.annotation.DrawableRes val icon: Int,
+    val iconSemantic: String,
+    val benefitIcons: List<Int> = List(benefits.size) { icon },
+    val strict: Boolean = false
 )
 
 internal fun premiumGateContent(entryPoint: PremiumEntryPoint): PremiumGateContent = when (entryPoint) {
     PremiumEntryPoint.DeepWork -> PremiumGateContent(
-        "Deep Work is part of EarnIt Pro",
-        "Start focused sessions with stronger protection against distractions.",
-        listOf("Longer focus sessions", "Stronger blocking", "Fewer ways to exit early"),
-        "◎",
-        "Deep Work timer"
+        "Focus sessions that pay you back",
+        "Put the phone down, every locked app stays shut, and you earn Reward Time by the second.",
+        listOf("30 min, 1 hour or your own length", "Blocks every app your rules lock", "Do Not Disturb turns on by itself"),
+        R.drawable.ic_earnit_timer,
+        "Deep Work timer",
+        listOf(R.drawable.ic_earnit_timer, R.drawable.ic_earnit_lock, R.drawable.ic_earnit_bolt)
     )
     PremiumEntryPoint.StrictMode -> PremiumGateContent(
-        "Strict Mode is part of EarnIt Pro",
-        "Lock your Rules and make impulsive changes harder.",
-        listOf("Protect active Rules", "Prevent quick deactivation", "Stay committed"),
-        "◇",
-        "Protected Rule"
+        "Lock in your rules for real",
+        "A weak moment can't undo what a clear-headed you set up. Ease a rule only with the charger or your PIN.",
+        listOf("Protects every rule at once", "Unlock with a charger or a PIN", "Making rules stricter always works"),
+        R.drawable.ic_earnit_shield,
+        "Protected Rule",
+        listOf(R.drawable.ic_earnit_shield, R.drawable.ic_earnit_bolt, R.drawable.ic_earnit_check),
+        strict = true
     )
     PremiumEntryPoint.Analytics, PremiumEntryPoint.Insights -> PremiumGateContent(
         "Unlock your weekly view",
         "See how your habits change across seven days.",
         listOf("Daily screen-time trends", "Earn versus Reward usage", "Most-used apps and insights"),
-        "▥",
+        R.drawable.ic_earnit_chart,
         "Weekly analytics"
     )
     PremiumEntryPoint.RuleLimit -> PremiumGateContent(
         "You've reached the free limit",
         "Free includes up to 2 active Rules.",
         listOf("Create unlimited active Rules", "Keep separate routines", "Build different focus systems"),
-        "≡",
+        R.drawable.ic_earnit_infinity,
         "Unlimited Rules"
     )
     PremiumEntryPoint.Settings -> PremiumGateContent(
         "Upgrade to EarnIt Pro",
         "Unlock unlimited Rules, Deep Work, Strict Mode, and weekly insights.",
         listOf("Unlimited active Rules", "Stronger focus tools", "Seven-day insights"),
-        "✦",
-        "EarnIt Pro"
+        R.drawable.ic_earnit_glasses,
+        "EarnIt Pro",
+        listOf(R.drawable.ic_earnit_infinity, R.drawable.ic_earnit_timer, R.drawable.ic_earnit_chart)
     )
 }
 
@@ -117,6 +123,7 @@ fun PremiumGateDialog(
     onDismiss: () -> Unit
 ) {
     val copy = premiumGateContent(entryPoint)
+    val accent = if (copy.strict) com.kaleel.earnitv2.ui.theme.StrictLavender else WarmCoral
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = WarmInk,
@@ -131,44 +138,78 @@ fun PremiumGateDialog(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = WarmSurfaceRaised,
-                border = BorderStroke(1.dp, WarmOutline),
-                modifier = Modifier.semantics { contentDescription = copy.iconSemantic }
-            ) {
-                Text(copy.icon, Modifier.padding(horizontal = 22.dp, vertical = 16.dp), color = WarmCoral, style = MaterialTheme.typography.headlineMedium)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(copy.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = WarmText)
+            GatePreview(entryPoint, copy, accent)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SectionLabel("EarnIt Pro", color = WarmCoral)
+                Text(copy.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = WarmText)
                 Text(copy.body, style = MaterialTheme.typography.bodyLarge, color = WarmTextMuted)
             }
-            Surface(
-                color = WarmSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, WarmOutline)
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    copy.benefits.forEach { benefit ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("✓", color = WarmCoral, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
-                            Text(benefit, color = WarmText, style = MaterialTheme.typography.bodyMedium)
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                copy.benefits.forEachIndexed { index, benefit ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DrawableTile(copy.benefitIcons.getOrElse(index) { copy.icon }, if (copy.strict && index == 0) accent else WarmCoral, size = 36)
+                        Text(benefit, color = WarmText, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
-            Button(
-                onClick = onUpgrade,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = WarmCoral, contentColor = WarmInk)
-            ) {
-                Text("See Pro plans", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PrimaryPillButton(text = "See Pro plans", onClick = onUpgrade)
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text("Maybe later", color = WarmTextMuted)
+                }
             }
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text("Maybe later", color = WarmTextMuted)
+        }
+    }
+}
+
+/** A small, decorative picture of the feature, so the sheet shows what you get. */
+@Composable
+private fun GatePreview(entryPoint: PremiumEntryPoint, copy: PremiumGateContent, accent: androidx.compose.ui.graphics.Color) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = WarmSurfaceRaised,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = copy.iconSemantic }
+    ) {
+        when (entryPoint) {
+            PremiumEntryPoint.DeepWork -> Row(
+                Modifier.padding(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DrawableTile(R.drawable.ic_earnit_timer, accent, size = 64)
+                Column {
+                    Text("Deep Work · 24:10 left", style = MaterialTheme.typography.bodySmall, color = WarmTextMuted)
+                    Text("+1:12", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = accent)
+                    Text("Reward Time earned so far", style = MaterialTheme.typography.bodySmall, color = WarmTextMuted)
+                }
+            }
+            PremiumEntryPoint.StrictMode -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StrictShieldTile(size = 48)
+                    Column {
+                        Text("Night block", style = MaterialTheme.typography.titleMedium, color = WarmText)
+                        Text("Protected for 6 more hours", style = MaterialTheme.typography.bodySmall, color = WarmTextMuted)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(WarmInk).padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Icon(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_bolt),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text("  Plug in a charger to pause", style = MaterialTheme.typography.bodyMedium, color = WarmTextMuted)
+                }
+            }
+            else -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.CenterStart) {
+                DrawableTile(copy.icon, accent, size = 64, iconFraction = if (copy.icon == R.drawable.ic_earnit_infinity) 0.72f else 0.55f)
             }
         }
     }
@@ -337,10 +378,10 @@ private fun PlanSelection(
             Text("Build the whole system, not just one rule", style = MaterialTheme.typography.headlineLarge)
         }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            PaywallFeature("∞", "Unlimited rules", "Run as many rules as your day needs.")
-            PaywallFeature("◎", "Deep Work", "Focus sessions that block everything else.")
-            PaywallFeature("", "Strict Mode", "Lock your rules so a weak moment can't undo them.")
-            PaywallFeature("▁▃▅", "Weekly insights", "See when you get distracted and what you earned.")
+            PaywallFeature(R.drawable.ic_earnit_infinity, "Unlimited rules", "Run as many rules as your day needs.")
+            PaywallFeature(R.drawable.ic_earnit_timer, "Deep Work", "Focus sessions that block everything else.")
+            PaywallFeature(R.drawable.ic_earnit_shield, "Strict Mode", "Lock your rules so a weak moment can't undo them.")
+            PaywallFeature(R.drawable.ic_earnit_chart, "Weekly insights", "See when you get distracted and what you earned.")
         }
         PlanCard(
             plan = config.annual,
@@ -379,9 +420,13 @@ private fun PlanSelection(
 }
 
 @Composable
-private fun PaywallFeature(glyph: String, title: String, detail: String) {
+private fun PaywallFeature(@androidx.annotation.DrawableRes icon: Int, title: String, detail: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (title == "Strict Mode") StrictShieldTile(size = 42) else GlyphTile(glyph, MaterialTheme.colorScheme.primary, size = 42)
+        when (icon) {
+            R.drawable.ic_earnit_shield -> StrictShieldTile(size = 48)
+            R.drawable.ic_earnit_infinity -> DrawableTile(icon, MaterialTheme.colorScheme.primary, size = 48, iconFraction = 0.72f)
+            else -> DrawableTile(icon, MaterialTheme.colorScheme.primary, size = 48)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -540,6 +585,10 @@ private fun PurchaseStatusScreen(
             title = "Purchases unavailable"; body = state.message; symbol = "i"
         }
     }
+    if (state is PurchaseState.Unavailable) {
+        PurchasesUnavailableScreen(onTryAgain = onTryAgain, onClose = onClose, modifier = modifier)
+        return
+    }
     ProPage("EarnIt Pro", onClose, modifier) {
         if (state == PurchaseState.Processing || state == PurchaseState.LoadingPlans || state == PurchaseState.Idle) {
             CircularProgressIndicator()
@@ -559,6 +608,34 @@ private fun PurchaseStatusScreen(
         } else if (state != PurchaseState.Processing) {
             Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         }
+    }
+}
+
+@Composable
+private fun PurchasesUnavailableScreen(onTryAgain: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        FlowTopBar(leftLabel = "Back", onLeft = onClose)
+        Column(
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
+        ) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_glasses),
+                contentDescription = null,
+                modifier = Modifier.width(170.dp)
+            )
+            Text("Pro isn't on sale yet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(
+                "Subscriptions open once Google Play Billing is connected. Nothing was charged, and your rules keep working.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+        PrimaryPillButton(text = "Try again", onClick = onTryAgain)
+        TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Back to EarnIt") }
+        Spacer(Modifier.size(8.dp))
     }
 }
 

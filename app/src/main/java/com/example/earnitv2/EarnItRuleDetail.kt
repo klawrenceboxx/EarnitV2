@@ -79,9 +79,7 @@ internal enum class EditGateState {
 
 private enum class PauseSheetState {
     Hidden,
-    Options,
-    Counting,
-    Reason
+    Options
 }
 
 internal data class PauseOption(
@@ -125,13 +123,7 @@ internal fun EarnItRuleDetail(
     var editGateState by remember(rule.id) { mutableStateOf(EditGateState.Hidden) }
     var editCountdownSeconds by remember(rule.id) { mutableStateOf(10) }
     var pauseSheetState by remember(rule.id) { mutableStateOf(PauseSheetState.Hidden) }
-    var selectedPauseOption by remember(rule.id) { mutableStateOf<PauseOption?>(null) }
-    var pauseReason by remember(rule.id) { mutableStateOf<String?>(null) }
-    var otherPauseReason by remember(rule.id) { mutableStateOf("") }
-    var pauseCountdownSeconds by remember(rule.id) { mutableStateOf(10) }
-    var customPauseMinutes by remember(rule.id) { mutableStateOf("45") }
     var quickPauseActive by remember(rule.id) { mutableStateOf(false) }
-    var quickPauseCountdown by remember(rule.id) { mutableStateOf(10) }
     var bfHistoryOpen by remember(rule.id) { mutableStateOf(false) }
 
     LaunchedEffect(pausedUntilMillis) {
@@ -149,29 +141,6 @@ internal fun EarnItRuleDetail(
                 editCountdownSeconds -= 1
             }
             if (editGateState == EditGateState.Counting) editGateState = EditGateState.Complete
-        }
-    }
-    LaunchedEffect(pauseSheetState, selectedPauseOption) {
-        if (pauseSheetState == PauseSheetState.Counting && selectedPauseOption != null) {
-            pauseCountdownSeconds = 10
-            while (pauseCountdownSeconds > 0 && pauseSheetState == PauseSheetState.Counting) {
-                delay(1_000)
-                pauseCountdownSeconds -= 1
-            }
-            if (pauseSheetState == PauseSheetState.Counting) pauseSheetState = PauseSheetState.Reason
-        }
-    }
-    LaunchedEffect(quickPauseActive) {
-        if (quickPauseActive) {
-            quickPauseCountdown = 10
-            while (quickPauseCountdown > 0 && quickPauseActive) {
-                delay(1_000)
-                quickPauseCountdown -= 1
-            }
-            if (quickPauseActive) {
-                onPauseRuleFor(rule, FIVE_MINUTES_MILLIS, null)
-                quickPauseActive = false
-            }
         }
     }
 
@@ -205,55 +174,28 @@ internal fun EarnItRuleDetail(
     }
 
     if (quickPauseActive) {
-        AlertDialog(
-            onDismissRequest = { quickPauseActive = false },
-            title = { Text("Pause for 5 minutes?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Pausing in $quickPauseCountdown second${if (quickPauseCountdown == 1) "" else "s"}…")
-                    LinearProgressIndicator(
-                        progress = { 1f - quickPauseCountdown / 10f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        QuickPauseScreen(
+            rule = rule,
+            onPause = {
+                onPauseRuleFor(rule, FIVE_MINUTES_MILLIS, null)
+                quickPauseActive = false
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { quickPauseActive = false }) { Text("Cancel") }
-            }
+            onCancel = { quickPauseActive = false },
+            modifier = modifier
         )
+        return
     }
 
     if (pauseSheetState != PauseSheetState.Hidden) {
-        RuleManagementSurface(
-            title = "Pause this Rule?",
-            onBack = logicalBack,
+        PauseOptionsScreen(
+            rule = rule,
+            onPause = { duration, reason ->
+                onPauseRuleFor(rule, duration, reason)
+                pauseSheetState = PauseSheetState.Hidden
+            },
+            onCancel = { pauseSheetState = PauseSheetState.Hidden },
             modifier = modifier
-        ) {
-            PauseOptionsCard(
-                rule = rule,
-                state = pauseSheetState,
-                selectedOption = selectedPauseOption,
-                reason = pauseReason,
-                otherReason = otherPauseReason,
-                countdownSeconds = pauseCountdownSeconds,
-                customPauseMinutes = customPauseMinutes,
-                onCustomPauseMinutesChange = { customPauseMinutes = it.filter(Char::isDigit).take(4) },
-                onSelectOption = { option -> selectedPauseOption = option },
-                onContinueFromDuration = { pauseSheetState = PauseSheetState.Counting },
-                onUseCustomOption = {
-                    val minutes = customPauseMinutes.toLongOrNull()?.coerceAtLeast(1L) ?: 0L
-                    if (minutes > 0L) selectedPauseOption = PauseOption("Custom duration", minutes * 60_000L)
-                },
-                onSelectReason = { pauseReason = it },
-                onOtherReasonChange = { otherPauseReason = it.take(120) },
-                onConfirmPause = {
-                    selectedPauseOption?.let { onPauseRuleFor(rule, it.durationMillis, pauseReasonValue(pauseReason, otherPauseReason)) }
-                    pauseSheetState = PauseSheetState.Hidden
-                },
-                onCancel = { pauseSheetState = PauseSheetState.Hidden }
-            )
-        }
+        )
         return
     }
 
@@ -644,100 +586,6 @@ private fun EditRuleGateCard(
     }
 }
 
-@Composable
-private fun PauseOptionsCard(
-    rule: EarnItRuleStore.Rule,
-    state: PauseSheetState,
-    selectedOption: PauseOption?,
-    reason: String?,
-    otherReason: String,
-    countdownSeconds: Int,
-    customPauseMinutes: String,
-    onCustomPauseMinutesChange: (String) -> Unit,
-    onSelectOption: (PauseOption) -> Unit,
-    onContinueFromDuration: () -> Unit,
-    onUseCustomOption: () -> Unit,
-    onSelectReason: (String) -> Unit,
-    onOtherReasonChange: (String) -> Unit,
-    onConfirmPause: () -> Unit,
-    onCancel: () -> Unit
-) {
-    SectionContainer {
-        when (state) {
-            PauseSheetState.Options -> {
-                Text(text = "Pause this Rule?", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    text = "Longer pauses require a short wait and a reason.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                pauseOptionsForRule(rule).forEach { option ->
-                    OutlinedButton(onClick = { onSelectOption(option) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(text = if (selectedOption == option) "${option.label} selected" else option.label)
-                    }
-                }
-                Text(text = "Custom duration", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = customPauseMinutes,
-                        onValueChange = onCustomPauseMinutesChange,
-                        label = { Text(text = "Minutes") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(onClick = onUseCustomOption) {
-                        Text(text = "Select")
-                    }
-                }
-                Button(
-                    onClick = onContinueFromDuration,
-                    enabled = selectedOption != null,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(text = "Continue")
-                }
-            }
-            PauseSheetState.Counting -> {
-                Text(text = finalPauseActionLabel(selectedOption), style = MaterialTheme.typography.titleLarge)
-                CountdownBlock(title = "Pause available in", seconds = countdownSeconds)
-                Text(
-                    text = "You can still cancel if you change your mind.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                    Text(text = finalPauseActionLabel(selectedOption))
-                }
-            }
-            PauseSheetState.Reason -> {
-                Text(text = "Why are you pausing this Rule?", style = MaterialTheme.typography.titleLarge)
-                pauseReasonOptions().forEach { option ->
-                    OutlinedButton(onClick = { onSelectReason(option) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(text = if (reason == option) "$option selected" else option)
-                    }
-                }
-                if (reason == "Other") {
-                    OutlinedTextField(
-                        value = otherReason,
-                        onValueChange = onOtherReasonChange,
-                        label = { Text(text = "Optional note") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Button(
-                    onClick = onConfirmPause,
-                    enabled = reason != null,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(text = finalPauseActionLabel(selectedOption))
-                }
-            }
-            PauseSheetState.Hidden -> Unit
-        }
-        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-            Text(text = "Cancel")
-        }
-    }
-}
 
 @Composable
 private fun CountdownBlock(title: String, seconds: Int) {
@@ -1233,11 +1081,9 @@ internal fun pauseOptionsForRule(rule: EarnItRuleStore.Rule, nowMillis: Long = S
 
 internal fun pauseReasonOptions(): List<String> {
     return listOf(
-        "My plans changed unexpectedly",
-        "I need to handle something important right now",
-        "This Rule does not fit what I need to do today",
-        "The Rule may be too strict",
-        "Something is not working correctly",
+        "Something important came up",
+        "The rule is too strict today",
+        "My plans changed",
         "Other"
     )
 }

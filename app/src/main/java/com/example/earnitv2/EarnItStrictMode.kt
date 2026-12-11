@@ -142,9 +142,10 @@ internal fun EarnItStrictModeScreen(
     val (screenTitle, screenSubtitle) = when {
         pendingAction != null -> "Strict Mode" to null
         state.lifecycleState == StrictModeLifecycleState.Inactive && step == StrictModeScreenStep.Review ->
-            "Review Strict Mode" to "Check everything before it starts."
+            "Turn on Strict Mode?" to "Check this once. After it starts, easing any rule takes the charger or your PIN."
         state.lifecycleState == StrictModeLifecycleState.Inactive ->
             "Set up Strict Mode" to "While it's on, rules can't be paused, weakened or deleted. You'll review everything before it starts."
+        state.lifecycleState == StrictModeLifecycleState.Activating -> "" to null
         state.lifecycleState == StrictModeLifecycleState.Active ->
             "Strict Mode is on" to "Your rules can't be paused, weakened or deleted. Making a rule stricter still works."
         else -> "Strict Mode" to null
@@ -276,9 +277,11 @@ private fun StrictModeScaffold(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             FlowTopBar(leftLabel = "Back", onLeft = onBack)
-            StrictShieldTile(size = 56)
-            if (pill != null) StatusPill(text = pill, color = StrictLavender)
-            ScreenHeadline(title = title, subtitle = subtitle)
+            if (title.isNotEmpty()) {
+                StrictShieldTile(size = 56)
+                if (pill != null) StatusPill(text = pill, color = StrictLavender)
+                ScreenHeadline(title = title, subtitle = subtitle)
+            }
             content()
         }
         SnackbarHost(
@@ -923,57 +926,36 @@ private fun StrictModeReview(
     onActivate: () -> Unit
 ) {
     val configuration = setup.toConfiguration()
-    SectionHeading(
-        title = "Review Strict Mode",
-        supportingText = "Confirm your settings before activating."
-    )
-    StrictModeCard {
-        ReviewRow(
-            symbol = "\u25F7",
-            label = "Commitment",
-            value = if (configuration.durationType == StrictModeDurationType.Timed) {
-                durationLabel(configuration.timedDurationMillis)
-            } else {
-                "Until I turn it off"
-            },
-            supportingValue = if (configuration.durationType == StrictModeDurationType.Timed) {
-                "Until a timer ends"
-            } else null
-        )
-        HorizontalDivider()
-        ReviewRow(
-            symbol = if (setup.protectionMethod == StrictModeProtectionMethod.Charger) "\u26A1" else "#",
-            label = "Turn off with",
-            value = if (setup.protectionMethod == StrictModeProtectionMethod.Charger) "Plug in charger" else "Enter PIN",
-            supportingValue = if (setup.protectionMethod == StrictModeProtectionMethod.Charger) "Physical charger required" else "${durationLabel(configuration.deactivationCountdownMillis)} wait after verification"
+    val charger = setup.protectionMethod == StrictModeProtectionMethod.Charger
+    val untilLabel = if (configuration.durationType == StrictModeDurationType.Timed) {
+        val end = System.currentTimeMillis() + 30_000L + (configuration.timedDurationMillis ?: 0L)
+        "${durationLabel(configuration.timedDurationMillis)}, until ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(end))}"
+    } else {
+        "Until I turn it off"
+    }
+    RedesignCard {
+        IconValueRow(R.drawable.ic_earnit_timer, MaterialTheme.colorScheme.primary, "How long", untilLabel)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        IconValueRow(
+            if (charger) R.drawable.ic_earnit_bolt else R.drawable.ic_earnit_lock,
+            MaterialTheme.colorScheme.primary,
+            "To turn it off early",
+            if (charger) "Plug in a charger" else "Enter your PIN, then wait ${durationLabel(configuration.deactivationCountdownMillis)}"
         )
     }
-    if (setup.protectionMethod == StrictModeProtectionMethod.Charger) StrictModeCard {
-        Text(text = "All Rules will be protected.", style = MaterialTheme.typography.titleMedium)
-        Text(text = "1. Connect your phone to a charger.\n2. Press Continue.\n3. Confirm the requested change.")
-    } else if (setup.protectionMethod == StrictModeProtectionMethod.Pin) StrictModeCard {
-        Text(text = "All Rules will be protected.", style = MaterialTheme.typography.titleMedium)
-        Text(text = "1. Enter your PIN once.\n2. Wait for the countdown.\n3. Strict Mode turns off automatically.")
+    RedesignCard {
+        SectionLabel("While it's on")
+        IconTextLine(R.drawable.ic_earnit_lock, StrictLavender, "Every rule stays as strict as it is now.")
+        IconTextLine(
+            if (charger) R.drawable.ic_earnit_bolt else R.drawable.ic_earnit_lock,
+            StrictLavender,
+            if (charger) "Pausing, deleting or easing a rule asks for the charger." else "Pausing, deleting or easing a rule asks for your PIN."
+        )
+        IconTextLine(R.drawable.ic_earnit_check, StrictLavender, "Making a rule stricter always works.")
     }
-    StrictModeCard {
-        ReviewNoticeRow(symbol = "\u25A1", text = "Strict Mode activates after a 30-second review period.")
-        HorizontalDivider()
-        ReviewNoticeRow(symbol = "\u25C7", text = "You can cancel before the countdown finishes.")
-    }
-    Button(
-        onClick = onActivate,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Text(text = "Activate Strict Mode")
-    }
-    OutlinedButton(
-        onClick = onBack,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Text(text = "Back")
-    }
+    FooterNote("Starts after a 30-second countdown you can cancel.")
+    PrimaryPillButton(text = "Start Strict Mode", onClick = onActivate)
+    TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Not now") }
 }
 
 @Composable
@@ -1019,71 +1001,43 @@ private fun StrictModeActivationCountdown(
     protectionMethod: StrictModeProtectionMethod,
     onCancel: () -> Unit
 ) {
-    val seconds = remainingSeconds.coerceIn(0L, 30L)
-    val progress = seconds / 30f
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val progressColor = MaterialTheme.colorScheme.primary
-    Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 560.dp),
-        contentAlignment = Alignment.Center
+    val seconds = remainingSeconds.coerceIn(0L, 30L).toInt()
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 600.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
     ) {
-        StrictModeCard {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(
-                    text = activeFromMillis?.let {
-                        "Strict Mode starts at ${SimpleDateFormat("MMM d 'at' h:mm a", Locale.getDefault()).format(Date(it))}"
-                    } ?: "Strict Mode activates in",
-                    style = MaterialTheme.typography.titleMedium
+        CountdownRing(
+            remainingSeconds = seconds,
+            totalSeconds = 30,
+            sizeDp = 220,
+            accent = StrictLavender,
+            top = {
+                androidx.compose.material3.Icon(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_shield),
+                    contentDescription = null,
+                    tint = StrictLavender,
+                    modifier = Modifier.size(28.dp)
                 )
-                Text(
-                    text = seconds.toString(),
-                    style = MaterialTheme.typography.displayLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(text = "seconds", style = MaterialTheme.typography.titleMedium)
-                Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeWidth = 9.dp.toPx()
-                        val radius = (size.minDimension - strokeWidth) / 2f
-                        drawCircle(
-                            color = trackColor,
-                            radius = radius,
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            style = Stroke(width = strokeWidth)
-                        )
-                        drawArc(
-                            color = progressColor,
-                            startAngle = -90f,
-                            sweepAngle = progress * 360f,
-                            useCenter = false,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                    }
-                    DecorativeSymbol(text = "\u25C7", style = MaterialTheme.typography.displaySmall)
-                }
-                Text(
-                    text = when (protectionMethod) {
-                        StrictModeProtectionMethod.Charger -> "After activation, all Rules are protected. A charger will be required for protected changes."
-                        StrictModeProtectionMethod.Pin -> "After activation, all Rules are protected. Your PIN starts a ${durationLabel(deactivationWaitMillis)} deactivation countdown."
-                        else -> "After activation, all Rules are protected from weaker edits, pausing, and deletion. Countdown \u00B7 ${durationLabel(deactivationWaitMillis)}."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(
-                    onClick = onCancel,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Text(text = "Cancel")
-                }
             }
-        }
+        )
+        Text(
+            text = activeFromMillis?.let { "Strict Mode starts at ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(it))}" }
+                ?: "Strict Mode is starting",
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Text(
+            text = when (protectionMethod) {
+                StrictModeProtectionMethod.Charger -> "Then every rule is protected. Easing one will need the charger."
+                StrictModeProtectionMethod.Pin -> "Then every rule is protected. Your PIN starts a ${durationLabel(deactivationWaitMillis)} wait to turn it off."
+                else -> "Then every rule is protected from pausing, easing and deleting."
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        SecondaryPillButton(text = "Cancel", onClick = onCancel)
     }
 }
 

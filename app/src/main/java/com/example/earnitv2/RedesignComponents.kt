@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,5 +301,143 @@ internal fun StrictShieldTile(size: Int = 40) {
             tint = com.kaleel.earnitv2.ui.theme.StrictLavender,
             modifier = Modifier.size((size * 0.55f).dp)
         )
+    }
+}
+
+internal fun stepperMinutesLabel(minutes: Int): String = when {
+    minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60} hr"
+    minutes > 60 -> "${minutes / 60} hr ${minutes % 60} min"
+    else -> "$minutes min"
+}
+
+/** −/+ control in 5-minute steps, shared by Deep Work, pauses and requirement times. */
+@Composable
+internal fun MinuteStepper(
+    minutes: Int,
+    onChange: (Int) -> Unit,
+    min: Int = 5,
+    max: Int = 240,
+    step: Int = 5,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StepperCircle("−", "Less time", enabled = minutes > min) { onChange((minutes - step).coerceAtLeast(min)) }
+        Text(
+            text = stepperMinutesLabel(minutes),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        StepperCircle("+", "More time", enabled = minutes < max) { onChange((minutes + step).coerceAtMost(max)) }
+    }
+}
+
+@Composable
+private fun StepperCircle(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.headlineSmall,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        )
+    }
+}
+
+/** Countdown ring used by every friction screen (edit, pause, Strict Mode). */
+@Composable
+internal fun CountdownRing(
+    remainingSeconds: Int,
+    totalSeconds: Int,
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 200,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    caption: String = "seconds",
+    doneText: String = "Ready",
+    top: (@Composable () -> Unit)? = null
+) {
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = remainingSeconds.toFloat() / totalSeconds.coerceAtLeast(1),
+        animationSpec = androidx.compose.animation.core.tween(950, easing = androidx.compose.animation.core.LinearEasing),
+        label = "countdownRing"
+    )
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Box(modifier = modifier.size(sizeDp.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+            val stroke = 12.dp.toPx()
+            val inset = stroke / 2
+            val arc = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+            val tl = androidx.compose.ui.geometry.Offset(inset, inset)
+            drawArc(track, 0f, 360f, false, topLeft = tl, size = arc, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawArc(accent, -90f, 360f * progress, false, topLeft = tl, size = arc,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            top?.invoke()
+            val done = remainingSeconds <= 0
+            Text(
+                text = if (done) doneText else remainingSeconds.toString(),
+                style = MaterialTheme.typography.displayMedium.copy(fontSize = if (done) 36.sp else (sizeDp / 3.6f).sp),
+                fontWeight = FontWeight.Bold
+            )
+            if (!done) Text(caption, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Tinted square holding one of the app's line icons (R.drawable.ic_earnit_*). */
+@Composable
+internal fun DrawableTile(
+    @androidx.annotation.DrawableRes icon: Int,
+    tint: Color,
+    size: Int = 40,
+    iconFraction: Float = 0.55f
+) {
+    IconTile(tint = tint, size = size) {
+        androidx.compose.material3.Icon(
+            painter = androidx.compose.ui.res.painterResource(icon),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size((size * iconFraction).dp)
+        )
+    }
+}
+
+/** Icon tile, small caption and a value, as on the Strict Mode review. */
+@Composable
+internal fun IconValueRow(@androidx.annotation.DrawableRes icon: Int, tint: Color, caption: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        DrawableTile(icon, tint, size = 40, iconFraction = 0.5f)
+        Column {
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Small icon followed by a line of text. */
+@Composable
+internal fun IconTextLine(@androidx.annotation.DrawableRes icon: Int, tint: Color, text: String) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        androidx.compose.material3.Icon(
+            painter = androidx.compose.ui.res.painterResource(icon),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp).padding(top = 1.dp)
+        )
+        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     }
 }

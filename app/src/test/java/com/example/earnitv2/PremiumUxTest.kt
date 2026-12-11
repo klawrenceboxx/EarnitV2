@@ -14,8 +14,8 @@ class PremiumUxTest {
         val analytics = premiumGateContent(PremiumEntryPoint.Analytics)
         val limit = premiumGateContent(PremiumEntryPoint.RuleLimit)
 
-        assertEquals("Deep Work is part of EarnIt Pro", deepWork.title)
-        assertEquals("Strict Mode is part of EarnIt Pro", strict.title)
+        assertEquals("Focus sessions that pay you back", deepWork.title)
+        assertEquals("Lock in your rules for real", strict.title)
         assertEquals("Unlock your weekly view", analytics.title)
         assertEquals("You've reached the free limit", limit.title)
         listOf(deepWork, strict, analytics, limit).forEach {

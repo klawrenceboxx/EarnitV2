@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -362,86 +365,159 @@ internal fun RewardTargetPickerSurface(
     modifier: Modifier = Modifier
 ) {
     var tab by remember { mutableStateOf(RewardTargetTab.Apps) }
+    val tabs: @Composable () -> Unit = {
+        SegmentedChoice(
+            options = RewardTargetTab.entries.toList(),
+            selected = tab,
+            label = { if (it == RewardTargetTab.Apps) "Apps" else "Websites" },
+            onSelect = { tab = it }
+        )
+    }
+    val total = selectedPackages.size + selectedDomains.size
+    val lockLabel = if (total == 0) "Choose something to lock" else "Lock ${appsAndWebsitesCountLabel(selectedPackages.size, selectedDomains.size)}"
     if (tab == RewardTargetTab.Apps) {
-        Column(modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ tab = RewardTargetTab.Apps }, Modifier.weight(1f)) { Text("Apps") }
-                OutlinedButton({ tab = RewardTargetTab.Websites }, Modifier.weight(1f)) { Text("Websites") }
-            }
-            BuilderAppPickerSurface(
-                title = title.replace("Apps", "Apps & Websites"), supportingText = supportingText,
-                searchLabel = searchLabel, apps = apps, selectedPackages = selectedPackages,
-                searchQuery = searchQuery, loading = loading, onSearchQueryChange = onSearchQueryChange,
-                onToggleApp = onToggleApp, onSave = onSave, onBack = onBack,
-                multiSelect = multiSelect, saveLabel = saveLabel, modifier = Modifier.weight(1f)
-            )
-        }
+        BuilderAppPickerSurface(
+            title = "Choose what to lock", supportingText = null,
+            searchLabel = "Search apps", apps = apps, selectedPackages = selectedPackages,
+            searchQuery = searchQuery, loading = loading, onSearchQueryChange = onSearchQueryChange,
+            onToggleApp = onToggleApp, onSave = onSave, onBack = onBack,
+            multiSelect = multiSelect, saveLabel = lockLabel, saveEnabled = total > 0,
+            headerExtra = tabs, modifier = modifier
+        )
     } else {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val chromeInstalled = remember(context) {
-            EarnItRuleStore.appInstalled(context, ChromeBrowserAdapter.CHROME_PACKAGE)
+        WebsitePickerTab(
+            selectedDomains = selectedDomains,
+            onDomainsChange = onDomainsChange,
+            accessibilityEnabled = accessibilityEnabled,
+            tabs = tabs,
+            saveLabel = lockLabel,
+            saveEnabled = total > 0,
+            onSave = onSave,
+            onBack = onBack,
+            modifier = modifier
+        )
+    }
+}
+
+/** The adult-sites category shows only when the search is about it, so it never looks like a default pick. */
+internal fun adultSuggestionMatches(query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.length < 3) return false
+    val words = listOf("adult", "porn", "nsfw", "xxx", "sex", "nude", "hentai", "onlyfans")
+    if (words.any { q.startsWith(it) || (q.length >= 4 && it.startsWith(q)) }) return true
+    return AdultSites.matches(q)
+}
+
+@Composable
+private fun WebsitePickerTab(
+    selectedDomains: List<String>,
+    onDomainsChange: (List<String>) -> Unit,
+    accessibilityEnabled: Boolean,
+    tabs: @Composable () -> Unit,
+    saveLabel: String,
+    saveEnabled: Boolean,
+    onSave: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val chromeInstalled = remember(context) { EarnItRuleStore.appInstalled(context, ChromeBrowserAdapter.CHROME_PACKAGE) }
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    BackHandler(onBack = onBack)
+    val adult = WebsiteCategory.Adult
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp)) {
+        FlowTopBar(leftLabel = "Back", onLeft = onBack)
+        Text("Choose what to lock", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.size(14.dp))
+        tabs()
+        Spacer(Modifier.size(14.dp))
+        PickerSearchField(value = input, onValueChange = { input = it; error = null }, label = "Type a website, like youtube.com")
+        if (error != null) {
+            Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
-        var input by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-        BackHandler(onBack = onBack)
-        Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ tab = RewardTargetTab.Apps }, Modifier.weight(1f)) { Text("Apps") }
-                Button({ tab = RewardTargetTab.Websites }, Modifier.weight(1f)) { Text("Websites") }
-            }
-            Text("Add websites", style = MaterialTheme.typography.headlineMedium)
-            Text("Protected websites share this Rule's Reward Time and schedule. Chrome is supported first.")
-            Text("Block a whole category", style = MaterialTheme.typography.titleSmall)
-            WebsiteCategory.entries.forEach { category ->
-                val on = category.token in selectedDomains
-                ToggleRow(
-                    title = category.label,
-                    subtitle = category.description,
-                    checked = on,
-                    onCheckedChange = { checked ->
-                        onDomainsChange(if (checked) (selectedDomains + category.token).distinct() else selectedDomains - category.token)
-                    }
-                )
-            }
-            Text("Or add a single site", style = MaterialTheme.typography.titleSmall)
-            if (!accessibilityEnabled) {
-                Text(
-                    "Accessibility access is off, so websites are not currently protected. You can still configure them.",
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            if (!chromeInstalled) {
-                Text(
-                    "Google Chrome is not installed. These websites will become protected when Chrome is installed.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            TextField(
-                value = input, onValueChange = { input = it; error = null },
-                label = { Text("Enter a website such as youtube.com") },
-                isError = error != null,
-                supportingText = if (error != null) ({ Text(error.orEmpty()) }) else null,
-                modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-            Button(onClick = {
-                val result = addDomainToSelection(selectedDomains, input)
-                error = result.error
-                if (result.error == null) { onDomainsChange(result.domains); input = "" }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Add") }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(selectedDomains.filter { WebsiteCategory.fromToken(it) == null }, key = { it }) { domain ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("🌐  $domain", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            TextButton({ onDomainsChange(selectedDomains - domain) }) { Text("Remove") }
-                        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val normalized = DomainNormalizer.normalize(input)
+            if (input.isNotBlank() && adult.token !in selectedDomains && adultSuggestionMatches(input)) {
+                item(key = "adult_suggestion") {
+                    WebsiteRow(title = adult.label, subtitle = adult.description, actionLabel = "Add") {
+                        onDomainsChange((selectedDomains + adult.token).distinct()); input = ""
                     }
                 }
             }
-            Text("${appsAndWebsitesCountLabel(selectedPackages.size, selectedDomains.size)} selected")
-            Button(onSave, Modifier.fillMaxWidth(), enabled = selectedPackages.isNotEmpty() || selectedDomains.isNotEmpty()) { Text(saveLabel) }
+            if (normalized != null && normalized !in selectedDomains) {
+                item(key = "add_$normalized") {
+                    WebsiteRow(title = normalized, subtitle = "Lock this site", actionLabel = "Add") {
+                        val result = addDomainToSelection(selectedDomains, input)
+                        error = result.error
+                        if (result.error == null) { onDomainsChange(result.domains); input = "" }
+                    }
+                }
+            }
+            if (selectedDomains.isNotEmpty()) item(key = "locked_label") {
+                SectionLabel("Locked websites", modifier = Modifier.padding(top = 8.dp))
+            }
+            items(selectedDomains, key = { it }) { domain ->
+                WebsiteRow(title = websiteLabel(domain), subtitle = null, actionLabel = "Remove") { onDomainsChange(selectedDomains - domain) }
+            }
+            if (selectedDomains.isEmpty() && input.isBlank()) item(key = "hint") {
+                Text(
+                    "Search for a site to lock it. Websites share this rule's schedule and Reward Time. Chrome is supported first.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!accessibilityEnabled) item(key = "a11y") {
+                Text("Accessibility access is off, so websites are not protected yet. You can still set them up.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!chromeInstalled) item(key = "chrome") {
+                Text("Google Chrome is not installed. These websites will be protected once it is.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
         }
+        PrimaryPillButton(text = saveLabel, onClick = onSave, enabled = saveEnabled)
+        Spacer(Modifier.size(12.dp))
     }
+}
+
+@Composable
+private fun WebsiteRow(title: String, subtitle: String?, actionLabel: String, onAction: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        DrawableTile(R.drawable.ic_earnit_globe, MaterialTheme.colorScheme.primary, size = 36)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+        TextButton(onClick = onAction) { Text(actionLabel) }
+    }
+}
+
+@Composable
+private fun PickerSearchField(value: String, onValueChange: (String) -> Unit, label: String) {
+    androidx.compose.material3.OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(label) },
+        leadingIcon = {
+            androidx.compose.material3.Icon(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_search),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -798,45 +874,32 @@ private fun RequirementDurationSelector(
     selectedMinutes: Int,
     onSelectMinutes: (Int) -> Unit
 ) {
-    val presets = listOf(5, 10, 20, 30)
-    val customSelected = selectedMinutes !in presets
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val presets = listOf(5, 10)
+    var custom by remember { mutableStateOf(selectedMinutes !in presets) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            presets.take(2).forEach { minutes ->
-                RequirementDurationChip(
-                    label = "$minutes min",
-                    selected = selectedMinutes == minutes,
-                    onClick = { onSelectMinutes(minutes) },
+            presets.forEach { minutes ->
+                PresetChip(
+                    text = "$minutes min",
+                    selected = !custom && selectedMinutes == minutes,
+                    onClick = { custom = false; onSelectMinutes(minutes) },
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            presets.drop(2).forEach { minutes ->
-                RequirementDurationChip(
-                    label = "$minutes min",
-                    selected = selectedMinutes == minutes,
-                    onClick = { onSelectMinutes(minutes) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        RequirementDurationChip(
-            label = "Custom",
-            selected = customSelected,
-            onClick = { if (!customSelected) onSelectMinutes(45) },
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (customSelected) {
-            TextField(
-                value = selectedMinutes.coerceAtLeast(1).toString(),
-                onValueChange = { rawValue ->
-                    rawValue.filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }?.let(onSelectMinutes)
+            PresetChip(
+                text = "Custom",
+                selected = custom,
+                onClick = {
+                    if (!custom) {
+                        custom = true
+                        if (selectedMinutes in presets) onSelectMinutes(15)
+                    }
                 },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(text = "Custom minutes") },
-                singleLine = true
+                modifier = Modifier.weight(1f)
             )
+        }
+        if (custom) {
+            MinuteStepper(minutes = (selectedMinutes / 5 * 5).coerceIn(5, 240), onChange = onSelectMinutes)
         }
     }
 }
@@ -1072,6 +1135,7 @@ internal fun BuilderAppPickerSurface(
     disabledPackages: Set<String> = emptySet(),
     saveLabel: String = "Save",
     saveEnabled: Boolean = true,
+    headerExtra: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visibleApps = remember(apps, searchQuery) {
@@ -1086,45 +1150,47 @@ internal fun BuilderAppPickerSurface(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text(text = "Back") }
-            Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        }
-        if (supportingText != null) {
-            Text(
-                text = supportingText,
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            BuilderAppSearchField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                label = searchLabel
-            )
-            Text(
-                text = if (multiSelect) {
-                    selectedAppCountLabel(selectedPackages.size)
-                } else {
-                    selectedPackages.singleOrNull()?.let { selectedPackage ->
-                        apps.firstOrNull { it.packageName == selectedPackage }?.name
-                    } ?: "Select one app"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            FlowTopBar(leftLabel = "Back", onLeft = onBack)
+            Text(text = title, style = MaterialTheme.typography.headlineMedium)
+            if (supportingText != null) {
+                Text(text = supportingText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            headerExtra?.invoke()
+            PickerSearchField(value = searchQuery, onValueChange = onSearchQueryChange, label = searchLabel)
+            val chosen = apps.filter { it.packageName in selectedPackages }
+            if (chosen.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    chosen.forEach { app ->
+                        Row(
+                            Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                                .clickable(enabled = multiSelect) { onToggleApp(app.packageName) }
+                                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 22.dp)
+                            Text(app.name + if (multiSelect) "  \u00D7" else "", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = if (multiSelect) "Nothing selected yet" else "Pick one app",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             when {
@@ -1157,7 +1223,7 @@ internal fun BuilderAppPickerSurface(
                             selectedCount = selectedInGroup,
                             expanded = isOpen,
                             allSelected = multiSelect && selectable.isNotEmpty() && selectable.all { it.packageName in selectedPackages },
-                            showSelectAll = multiSelect && group.category != AppPickerCategory.All,
+                            showSelectAll = multiSelect,
                             onToggleExpanded = {
                                 expanded = if (isOpen) expanded - group.category else expanded + group.category
                             },
@@ -1183,18 +1249,8 @@ internal fun BuilderAppPickerSurface(
                 }
             }
         }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            tonalElevation = 3.dp,
-            shadowElevation = 6.dp
-        ) {
-            Button(
-                onClick = onSave,
-                enabled = saveEnabled,
-                modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 56.dp)
-            ) {
-                Text(text = saveLabel)
-            }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            PrimaryPillButton(text = saveLabel, onClick = onSave, enabled = saveEnabled)
         }
     }
 }
@@ -1526,47 +1582,33 @@ private fun BuilderAppRow(
     enabled: Boolean = true,
     onClickApp: (String) -> Unit
 ) {
-    OutlinedButton(
-        onClick = { onClickApp(app.packageName) },
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(enabled = enabled) { onClickApp(app.packageName) }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 32.dp)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = app.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!enabled) {
-                    Text(
-                        text = "Already added",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 36.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = app.name,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!enabled) {
+                Text(text = "Already added", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (multiSelect) {
-                Checkbox(
-                    checked = selected,
-                    enabled = enabled,
-                    onCheckedChange = { onClickApp(app.packageName) }
-                )
-            } else {
-                RadioButton(
-                    selected = selected,
-                    enabled = enabled,
-                    onClick = { onClickApp(app.packageName) }
-                )
-            }
+        }
+        if (multiSelect) {
+            Checkbox(checked = selected, enabled = enabled, onCheckedChange = { onClickApp(app.packageName) })
+        } else {
+            RadioButton(selected = selected, enabled = enabled, onClick = { onClickApp(app.packageName) })
         }
     }
 }
