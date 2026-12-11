@@ -1,6 +1,15 @@
 package com.kaleel.earnitv2
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import com.kaleel.earnitv2.ui.theme.StrictLavender
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.KeyboardOptions
@@ -127,8 +136,25 @@ internal fun EarnItStrictModeScreen(
         }
     }
 
+    val activeSince = state.activatedAtMillis?.let {
+        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it))
+    }
+    val (screenTitle, screenSubtitle) = when {
+        pendingAction != null -> "Strict Mode" to null
+        state.lifecycleState == StrictModeLifecycleState.Inactive && step == StrictModeScreenStep.Review ->
+            "Review Strict Mode" to "Check everything before it starts."
+        state.lifecycleState == StrictModeLifecycleState.Inactive ->
+            "Set up Strict Mode" to "While it's on, rules can't be paused, weakened or deleted. You'll review everything before it starts."
+        state.lifecycleState == StrictModeLifecycleState.Active ->
+            "Strict Mode is on" to "Your rules can't be paused, weakened or deleted. Making a rule stricter still works."
+        else -> "Strict Mode" to null
+    }
     StrictModeScaffold(
-        title = "Strict Mode",
+        title = screenTitle,
+        subtitle = screenSubtitle,
+        pill = if (state.lifecycleState == StrictModeLifecycleState.Active && pendingAction == null) {
+            activeSince?.let { "On since $it" } ?: "On"
+        } else null,
         onBack = logicalBack,
         snackbarHostState = snackbarHostState,
         modifier = modifier
@@ -237,6 +263,8 @@ private fun StrictModeScaffold(
     onBack: () -> Unit,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    pill: String? = null,
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -244,14 +272,12 @@ private fun StrictModeScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                EarnItBackButton(onBack)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = title, style = MaterialTheme.typography.headlineSmall)
-            }
+            FlowTopBar(leftLabel = "Back", onLeft = onBack)
+            if (pill != null) StatusPill(text = pill, color = StrictLavender)
+            ScreenHeadline(title = title, subtitle = subtitle)
             content()
         }
         SnackbarHost(
@@ -261,6 +287,7 @@ private fun StrictModeScaffold(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StrictModeSetup(
     setup: StrictModeSetupState,
@@ -268,97 +295,183 @@ private fun StrictModeSetup(
     onCustomDurationAccepted: (Long) -> Unit,
     onReview: () -> Unit
 ) {
-    StrictModeCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(text = "Status", style = MaterialTheme.typography.titleSmall)
-            StrictModeStatusBadge(active = false)
-        }
-        Text(
-            text = "Make it harder to weaken your Rules during an impulsive moment.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-    StrictModeCard {
-        SectionHeading(
-            title = "Commitment",
-            supportingText = "How long do you want Strict Mode active?"
-        )
-        Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            StrictModeSelectionCard(
-                symbol = "\u25F7",
-                title = "Until a timer ends",
-                description = "Strict Mode turns off automatically.",
-                selected = setup.durationType == StrictModeDurationType.Timed,
+    SectionLabel("Keep it on for")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val timed = setup.durationType == StrictModeDurationType.Timed
+        listOf(
+            StrictModeCommitmentPreset.OneHour to "1 hour",
+            StrictModeCommitmentPreset.TwentyFourHours to "24 hours",
+            StrictModeCommitmentPreset.SevenDays to "7 days",
+            StrictModeCommitmentPreset.Custom to customCommitmentChipLabel(setup)
+        ).forEach { (preset, label) ->
+            PresetChip(
+                text = label,
+                selected = timed && setup.selectedCommitmentPreset == preset,
+                selectedColor = StrictLavender,
                 onClick = {
-                    if (setup.durationType != StrictModeDurationType.Timed) {
-                        onSetupChange(setup.returnToTimedCommitment())
-                    }
+                    val base = if (timed) setup else setup.returnToTimedCommitment()
+                    onSetupChange(base.selectCommitmentPreset(preset))
                 }
             )
-            StrictModeSelectionCard(
-                symbol = "\u221E",
-                title = "Until I turn it off",
-                description = "Stays active until you deactivate it.",
-                selected = setup.durationType == StrictModeDurationType.Indefinite,
-                onClick = { onSetupChange(setup.copy(durationType = StrictModeDurationType.Indefinite)) }
+        }
+        PresetChip(
+            text = "Until I turn it off",
+            selected = !timed,
+            selectedColor = StrictLavender,
+            onClick = { onSetupChange(setup.copy(durationType = StrictModeDurationType.Indefinite)) }
+        )
+    }
+    if (setup.durationType == StrictModeDurationType.Timed) {
+        CommitmentCustomInput(setup, onSetupChange, onCustomDurationAccepted)
+        if (!setup.timedDurationValid) {
+            Text(
+                text = "Choose a duration from 1 hour to 30 days.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
             )
         }
-        if (setup.durationType == StrictModeDurationType.Timed) {
-            Text(
-                text = "Quick picks",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            CommitmentQuickPicks(
-                setup = setup,
-                onSetupChange = onSetupChange,
-                onCustomDurationAccepted = onCustomDurationAccepted
-            )
-            if (!setup.timedDurationValid) {
-                Text(
-                    text = "Choose a duration from 1 hour to 30 days.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+    }
+
+    SectionLabel("To turn it off early", modifier = Modifier.padding(top = 8.dp))
+    RedesignCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+        MethodRadioRow(
+            title = "PIN, then a wait",
+            subtitle = "Ask someone you trust to set it",
+            selected = setup.protectionMethod == StrictModeProtectionMethod.Pin,
+            onClick = {
+                val duration = setup.deactivationCountdownMillis.takeIf { current ->
+                    pinCountdownPresets().any { it.second == current }
+                } ?: pinCountdownPresets().first().second
+                onSetupChange(setup.copy(
+                    protectionMethod = StrictModeProtectionMethod.Pin,
+                    deactivationCountdownMillis = duration,
+                    countdownCustomVisible = false
+                ))
+            }
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        MethodRadioRow(
+            title = "Plug in the charger",
+            subtitle = "Only works while your phone charges",
+            selected = setup.protectionMethod == StrictModeProtectionMethod.Charger,
+            onClick = {
+                onSetupChange(setup.copy(
+                    protectionMethod = StrictModeProtectionMethod.Charger,
+                    pin = "",
+                    pinConfirmation = ""
+                ))
+            }
+        )
+    }
+
+    if (setup.protectionMethod == StrictModeProtectionMethod.Pin) {
+        SectionLabel("Wait after the PIN", modifier = Modifier.padding(top = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pinCountdownPresets().forEach { (label, millis) ->
+                PresetChip(
+                    text = label,
+                    selected = setup.deactivationCountdownMillis == millis && !setup.countdownCustomVisible,
+                    selectedColor = StrictLavender,
+                    onClick = { onSetupChange(setup.copy(deactivationCountdownMillis = millis, countdownCustomVisible = false)) }
                 )
             }
+            PresetChip(
+                text = "Custom",
+                selected = setup.countdownCustomVisible,
+                selectedColor = StrictLavender,
+                onClick = { if (!setup.countdownCustomVisible) onSetupChange(setup.chooseCustomCountdown()) }
+            )
+        }
+        if (setup.countdownCustomVisible) {
+            CustomDurationInput(
+                value = setup.customCountdownMinutes,
+                label = "Custom minutes",
+                maxValue = StrictModeStore.MAX_DEACTIVATION_COUNTDOWN_MILLIS / 60_000L,
+                onValueChange = { onSetupChange(setup.editCustomCountdownDraft(it)) },
+                onUse = { minutes -> onSetupChange(setup.copy(
+                    deactivationCountdownMillis = minutes * 60_000L,
+                    customCountdownMinutes = minutes.toString(),
+                    countdownCustomVisible = true
+                )) }
+            )
+        }
+        SectionLabel("Set your PIN", modifier = Modifier.padding(top = 8.dp))
+        OutlinedTextField(
+            value = setup.pin,
+            onValueChange = { onSetupChange(setup.copy(pin = it.numericPinInput())) },
+            label = { Text("Create PIN") },
+            supportingText = { Text("4 to 8 digits") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = setup.pinConfirmation,
+            onValueChange = { onSetupChange(setup.copy(pinConfirmation = it.numericPinInput())) },
+            label = { Text("Confirm PIN") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            isError = setup.pinConfirmation.isNotEmpty() && setup.pin != setup.pinConfirmation,
+            supportingText = {
+                if (setup.pinConfirmation.isNotEmpty() && setup.pin != setup.pinConfirmation) Text("PINs do not match")
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    PrimaryPillButton(text = "Review and turn on", onClick = onReview, enabled = setup.isValid)
+}
+
+@Composable
+private fun MethodRadioRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .border(2.dp, if (selected) StrictLavender else MaterialTheme.colorScheme.outline, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) Box(modifier = Modifier.size(12.dp).background(StrictLavender, CircleShape))
         }
     }
-    StrictModeCard {
-        SectionHeading(
-            title = "Turn off with",
-            supportingText = "Choose how you'll be able to deactivate Strict Mode."
+}
+
+@Composable
+private fun CommitmentCustomInput(
+    setup: StrictModeSetupState,
+    onSetupChange: (StrictModeSetupState) -> Unit,
+    onCustomDurationAccepted: (Long) -> Unit
+) {
+    if (setup.timedCustomVisible) {
+        CustomDurationInput(
+            value = setup.customTimedHours,
+            label = "Custom hours",
+            maxValue = StrictModeStore.MAX_TIMED_DURATION_MILLIS / (60L * 60_000L),
+            onValueChange = { onSetupChange(setup.editCustomCommitmentDraft(it)) },
+            onUse = { hours ->
+                val durationMillis = hours * 60L * 60_000L
+                onSetupChange(
+                    setup.copy(
+                        timedDurationMillis = durationMillis,
+                        customTimedHours = hours.toString(),
+                        timedCustomVisible = false
+                    )
+                )
+                onCustomDurationAccepted(durationMillis)
+            }
         )
-        ChargerMethodCard(setup, onSetupChange)
-        PinMethodCard(setup, onSetupChange)
-    }
-    StrictModeCard {
-        SectionHeading(
-            title = "What Strict Mode protects",
-            supportingText = "When enabled, all current and future Rules are protected."
-        )
-        ProtectionRow(symbol = "\u270E", label = "Weaker edits")
-        HorizontalDivider()
-        ProtectionRow(symbol = "\u23F8", label = "Pausing Rules")
-        HorizontalDivider()
-        ProtectionRow(symbol = "\u232B", label = "Deleting Rules")
-        Text(
-            text = "New Rules are protected automatically while Strict Mode is active.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-    Button(
-        onClick = onReview,
-        enabled = setup.isValid,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Text(text = "Review and Activate")
     }
 }
 
@@ -1034,34 +1147,57 @@ private fun StrictModeActive(
             chargerStatusMessage = "Connect a charger to continue."
         }
     }
-    StrictModeCard {
-        Text(text = ui.title, style = MaterialTheme.typography.titleLarge)
-        Text(text = ui.description)
-        HorizontalDivider()
-        Text(text = ui.protectionMethod, style = MaterialTheme.typography.titleMedium)
-        Text(text = ui.deactivationWait, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    RedesignCard {
+        SectionLabel("To turn it off")
+        Text(
+            text = when (configuration?.protectionMethod) {
+                StrictModeProtectionMethod.Charger -> "Plug in your charger"
+                StrictModeProtectionMethod.Pin -> "Enter your PIN, then wait ${durationLabel(state.configuration.deactivationCountdownMillis)}"
+                else -> "Wait ${durationLabel(state.configuration.deactivationCountdownMillis)}"
+            },
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = if (chargerProtection) "It only turns off while your phone charges." else "You can cancel during the wait.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (chargerProtection && !chargingState.isActivelyCharging) {
             Text(
                 text = chargerStatusMessage ?: "Waiting for charger",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
+                color = StrictLavender
             )
         }
-        Button(
+        SecondaryPillButton(
+            text = if (!chargerProtection) "Turn off Strict Mode" else chargerButtonUi.label,
             onClick = { beginDeactivationDialogOpen = true; chargerStatusMessage = null },
-            enabled = !chargerProtection || chargerButtonUi.enabled,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = when {
-                    !chargerProtection -> "Begin Deactivation"
-                    else -> chargerButtonUi.label
-                }
-            )
-        }
-        OutlinedButton(onClick = { changeMethodOpen = !changeMethodOpen }, modifier = Modifier.fillMaxWidth()) {
-            Text(text = "Change Protection Method")
-        }
+            enabled = !chargerProtection || chargerButtonUi.enabled
+        )
+    }
+    RedesignCard {
+        SectionLabel("Protection method")
+        val pinCurrent = configuration?.protectionMethod == StrictModeProtectionMethod.Pin
+        ProtectionMethodRow(
+            glyph = "#",
+            title = "PIN + ${durationLabel(state.configuration.deactivationCountdownMillis).takeIf { pinCurrent } ?: "a wait"}",
+            subtitle = if (pinCurrent) "Current" else "Switch to PIN",
+            current = pinCurrent,
+            onClick = { if (!pinCurrent) changeMethodOpen = !changeMethodOpen }
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        ProtectionMethodRow(
+            glyph = "\u26A1",
+            title = if (chargerProtection) "Charger" else "Switch to charger",
+            subtitle = if (chargerProtection) "Current" else "Turn off only while plugged in",
+            current = chargerProtection,
+            onClick = { if (!chargerProtection) onRequestMethodChange(StrictModeProtectionMethod.Charger, null, null) }
+        )
+        Text(
+            text = "Switching asks for your current method first.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
     if (changeMethodOpen) StrictModeCard {
         Text(text = "Protection method", style = MaterialTheme.typography.titleMedium)
@@ -1142,6 +1278,26 @@ private fun StrictModeActive(
             },
             onCancel = { beginDeactivationDialogOpen = false }
         )
+    }
+}
+
+@Composable
+private fun ProtectionMethodRow(glyph: String, title: String, subtitle: String, current: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !current, onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        GlyphTile(glyph = glyph, tint = if (current) StrictLavender else MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(text = if (current) "\u2713" else "\u203A", color = if (current) StrictLavender else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

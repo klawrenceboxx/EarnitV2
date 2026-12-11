@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,20 +41,20 @@ enum class RuleTypeOption(
 ) {
     EarnRewardTime(
         title = "Earn Reward Time",
-        description = "Use productive apps to earn time for distracting apps.",
-        example = "10 min productive -> 2 min Reward Time",
+        description = "Time in a useful app earns time in a distracting one.",
+        example = "e.g. 10 min of Duolingo earns 2 min of TikTok",
         ruleType = EarnItRuleStore.RuleType.EarnRewardTime
     ),
     CompleteToUnlock(
         title = "Complete to Unlock",
-        description = "Finish required productive activity before selected apps unlock.",
-        example = "Complete all requirements to unlock",
+        description = "Finish a set amount first, then the app opens for the day.",
+        example = "e.g. read 30 min before Instagram opens",
         ruleType = EarnItRuleStore.RuleType.CompleteToUnlock
     ),
     ScheduledBlock(
         title = "Scheduled Block",
-        description = "Block selected apps during chosen days and times.",
-        example = "Weekdays - 9:00 AM-5:00 PM",
+        description = "Apps stay locked during the hours you choose.",
+        example = "e.g. no YouTube on weekdays 9:00 to 17:00",
         ruleType = EarnItRuleStore.RuleType.ScheduledBlock
     )
 }
@@ -65,52 +66,39 @@ fun EarnItRuleTypeSelection(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
-    var selectedOption by remember { mutableStateOf<RuleTypeOption?>(null) }
+    var selectedOption by remember { mutableStateOf(RuleTypeOption.EarnRewardTime) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
-        RuleTypeTopBar(onBack = onBack)
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(text = "What should this Rule do?", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                text = "Choose how EarnIt should control access to your apps.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        FlowTopBar(leftLabel = "Cancel", onLeft = onBack, rightText = "Step 1 of 3")
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ScreenHeadline(
+                title = "What should unlock your apps?",
+                subtitle = "Pick one. You can add more rules later."
             )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(modifier = Modifier.size(4.dp))
             RuleTypeOption.entries.forEach { option ->
                 RuleTypeCard(
                     option = option,
                     selected = selectedOption == option,
-                    onClick = {
-                        selectedOption = option
-                        onSelectRuleType(option.ruleType)
-                    }
+                    onClick = { selectedOption = option }
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun RuleTypeTopBar(onBack: () -> Unit) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        TextButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.CenterStart)
-        ) {
-            Text(text = "<")
-        }
-        Text(text = "Create Rule", style = MaterialTheme.typography.titleMedium)
+        PrimaryPillButton(
+            text = "Continue with ${selectedOption.title}",
+            onClick = { onSelectRuleType(selectedOption.ruleType) },
+            modifier = Modifier.padding(vertical = 12.dp)
+        )
     }
 }
 
@@ -121,56 +109,29 @@ private fun RuleTypeCard(
     onClick: () -> Unit
 ) {
     val presentation = ruleTypePresentation(option.ruleType)
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) presentation.accentColor else MaterialTheme.colorScheme.outline
-        )
+    RedesignCard(
+        onClick = onClick,
+        borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+        containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+        contentPadding = PaddingValues(16.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(6.dp)),
-                color = presentation.containerColor,
-                border = BorderStroke(1.dp, presentation.accentColor.copy(alpha = 0.5f))
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    RuleTypeIcon(ruleType = option.ruleType, size = 36.dp)
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+            IconTile(tint = presentation.accentColor, size = 40) {
+                RuleTypeIcon(ruleType = option.ruleType, size = 30.dp)
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(text = option.title, style = MaterialTheme.typography.titleMedium, color = presentation.accentColor)
-                Text(text = option.description, style = MaterialTheme.typography.bodyMedium)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = option.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = option.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text(
                     text = option.example,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = presentation.accentColor
                 )
             }
-
-            Spacer(modifier = Modifier.size(4.dp))
-            Text(text = ">", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

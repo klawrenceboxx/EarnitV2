@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -134,19 +135,53 @@ fun EarnItRuleBuilder(
         selectedBlockedDomains = selectedBlockedDomains
     )
     BackHandler(onBack = logicalBack)
+    val context = LocalContext.current
+    val isCreate = rule.id == "default" || rule.id.startsWith("rule_")
+    var iconLayout by remember { mutableStateOf(BuilderUiPreferences.iconLayout(context)) }
+    val isNewRule = remember(rule.id) { EarnItRuleStore.findRule(context, rule.id) == null }
+    val linkedDeepWorkRuleId = remember(rule.id) { DeepWorkStore.linkedRuleId(context) }
+    val linkedElsewhereName = remember(rule.id, linkedDeepWorkRuleId) {
+        linkedDeepWorkRuleId?.takeIf { it != rule.id }?.let { id ->
+            EarnItRuleStore.findRule(context, id)?.productiveName?.ifBlank { null } ?: "another rule"
+        }
+    }
+    // On by default for a new rule, unless Deep Work already earns through another rule.
+    var deepWorkCounts by remember(rule.id) { mutableStateOf(linkedDeepWorkRuleId == null || linkedDeepWorkRuleId == rule.id) }
+    val showDeepWorkToggle = rule.type == EarnItRuleStore.RuleType.EarnRewardTime && isNewRule
+    val saveWithDeepWork = {
+        if (showDeepWorkToggle) {
+            if (deepWorkCounts) DeepWorkStore.linkRule(context, rule.id)
+            else if (DeepWorkStore.linkedRuleId(context) == rule.id) DeepWorkStore.linkRule(context, null)
+        }
+        onSaveRule()
+    }
+    val stepIndex = steps.indexOf(currentStep)
+    val stepOffset = if (isCreate) 2 else 1
+    val stepCount = steps.size + stepOffset - 1
+    val headerTitle = when {
+        currentStep == RuleBuilderStep.Schedule -> "When should it apply?"
+        rule.type == EarnItRuleStore.RuleType.EarnRewardTime && currentStep == RuleBuilderStep.Earn ->
+            if (isCreate) "Set up your rule" else "Edit your rule"
+        else -> null
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        BuilderHeader(
-            title = if (rule.id == "default" || rule.id.startsWith("rule_")) "Create Rule" else "Edit Rule",
-            currentStep = currentStep,
-            steps = steps,
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        RuleFlowHeader(
+            stepNumber = stepIndex + stepOffset,
+            stepCount = stepCount,
             ruleType = rule.type,
-            draft = draft,
-            requirements = selectedRequirements,
+            title = headerTitle ?: "",
             onBack = logicalBack,
-            onStepClick = onBuilderStepChange
+            trailing = if (rule.type == EarnItRuleStore.RuleType.EarnRewardTime && currentStep == RuleBuilderStep.Earn) {
+                {
+                    IconLayoutToggle(layout = iconLayout, onChange = {
+                        iconLayout = it
+                        BuilderUiPreferences.setIconLayout(context, it)
+                    })
+                }
+            } else null
         )
-        if (currentStep != RuleBuilderStep.Review) {
+        if (rule.type != EarnItRuleStore.RuleType.EarnRewardTime && currentStep != RuleBuilderStep.Review) {
             RuleSoFar(
                 draft = draft,
                 ruleType = rule.type,
@@ -170,11 +205,21 @@ fun EarnItRuleBuilder(
                     onDeleteRequirement = onDeleteRequirement
                 )
             } else {
-                EarnStep(
-                rule = rule,
-                apps = apps,
-                selectedProductivePackages = selectedProductivePackages,
-                onOpenProductivePicker = onOpenProductivePicker
+                EarnRewardSetupStep(
+                    earnApps = draft.selectedEarnApps,
+                    rewardApps = draft.selectedRewardApps,
+                    rewardDomains = selectedBlockedDomains,
+                    selectedRatio = selectedRatio,
+                    iconLayout = iconLayout,
+                    deepWorkCounts = deepWorkCounts,
+                    deepWorkNote = if (!deepWorkCounts && linkedElsewhereName != null) {
+                        "Deep Work earns through $linkedElsewhereName now. Turn on to move it here."
+                    } else null,
+                    showDeepWorkToggle = showDeepWorkToggle,
+                    onOpenEarnPicker = onOpenProductivePicker,
+                    onOpenLockPicker = onOpenBlockedPicker,
+                    onSelectRatio = onSelectRatio,
+                    onDeepWorkChange = { deepWorkCounts = it }
                 )
             }
             RuleBuilderStep.Reward -> RewardStep(
@@ -223,10 +268,11 @@ fun EarnItRuleBuilder(
             ruleType = rule.type,
             canContinue = canContinue(rule.type, currentStep, draft, selectedRequirements),
             canSave = canSaveRule(rule.type, draft, selectedRequirements),
+            saveHint = saveHint(rule.type, draft, selectedRequirements),
             onContinue = {
                 currentStep.next(steps)?.let(onBuilderStepChange)
             },
-            onSaveRule = onSaveRule)
+            onSaveRule = saveWithDeepWork)
     }
 }
 
@@ -819,23 +865,19 @@ private fun RequirementCard(
 
 private fun builderStepsFor(ruleType: EarnItRuleStore.RuleType): List<RuleBuilderStep> {
     return when (ruleType) {
+        // Earn Reward Time puts earn apps, ratio and locked apps on one screen, then the schedule.
         EarnItRuleStore.RuleType.EarnRewardTime -> listOf(
             RuleBuilderStep.Earn,
-            RuleBuilderStep.Reward,
-            RuleBuilderStep.Exchange,
-            RuleBuilderStep.Schedule,
-            RuleBuilderStep.Review
+            RuleBuilderStep.Schedule
         )
         EarnItRuleStore.RuleType.CompleteToUnlock -> listOf(
             RuleBuilderStep.Earn,
             RuleBuilderStep.Reward,
-            RuleBuilderStep.Schedule,
-            RuleBuilderStep.Review
+            RuleBuilderStep.Schedule
         )
         EarnItRuleStore.RuleType.ScheduledBlock -> listOf(
             RuleBuilderStep.Reward,
-            RuleBuilderStep.Schedule,
-            RuleBuilderStep.Review
+            RuleBuilderStep.Schedule
         )
     }
 }
@@ -1539,10 +1581,7 @@ private fun ScheduleStep(
         mutableStateOf(dayPreset(selectedActiveDays) == ScheduleDayPreset.Custom)
     }
 
-    EditorSection(
-        title = "When should this Rule apply?",
-        helperText = scheduleHelperText(ruleType)
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScheduleDayPresets(
             selectedActiveDays = selectedActiveDays,
             customDaysOpen = customDaysOpen,
@@ -1588,16 +1627,16 @@ private fun CompactDayButtons(selectedActiveDays: Set<Int>, onToggleActiveDay: (
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(21.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { onToggleActiveDay(day) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = compactDayLabel(day),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -1630,8 +1669,9 @@ private fun ScheduleDayPresets(
     onShowCustomDays: () -> Unit
 ) {
     val selectedPreset = dayPreset(selectedActiveDays)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "Active days", style = MaterialTheme.typography.titleSmall)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("Which days")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SchedulePresetButton(
             label = "Every day",
             selected = selectedPreset == ScheduleDayPreset.EveryDay && !customDaysOpen,
@@ -1647,6 +1687,7 @@ private fun ScheduleDayPresets(
             selected = customDaysOpen || selectedPreset == ScheduleDayPreset.Custom,
             onClick = onShowCustomDays
         )
+        }
     }
 }
 
@@ -1675,18 +1716,20 @@ private fun ScheduleTimePresets(
         editingIndex = editingWindowIndex,
         candidate = EarnItRuleStore.TimeWindow(editorStartMinute, editorEndMinute)
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "During", style = MaterialTheme.typography.titleSmall)
-        SchedulePresetButton(
-            label = "All day",
-            selected = allDay,
-            onClick = onSelectAllDay
-        )
-        SchedulePresetButton(
-            label = "Set hours",
-            selected = !allDay,
-            onClick = onSetHours
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("During what hours", modifier = Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SchedulePresetButton(
+                label = "All day",
+                selected = allDay,
+                onClick = onSelectAllDay
+            )
+            SchedulePresetButton(
+                label = "Set hours",
+                selected = !allDay,
+                onClick = onSetHours
+            )
+        }
         if (!allDay) {
             TimeWindowList(
                 windows = normalizedWindows,
@@ -1846,21 +1889,7 @@ private fun SchedulePresetButton(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(text = label)
-        }
-    }
+    PresetChip(text = label, selected = selected, onClick = onClick)
 }
 private fun dayPreset(activeDays: Set<Int>): ScheduleDayPreset {
     return when (activeDays) {
@@ -2091,30 +2120,38 @@ private fun BuilderActions(
     ruleType: EarnItRuleStore.RuleType,
     canContinue: Boolean,
     canSave: Boolean,
+    saveHint: String?,
     onContinue: () -> Unit,
     onSaveRule: () -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (currentStep == RuleBuilderStep.Review) {
-            Button(
-                onClick = onSaveRule,
-                enabled = canSave,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = "Save Rule")
-            }
+    val nextStep = currentStep.next(steps)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        if (nextStep == null) {
+            PrimaryPillButton(text = "Save rule", onClick = onSaveRule, enabled = canSave)
+            if (!canSave && saveHint != null) FooterNote(saveHint)
         } else {
-            val nextStep = currentStep.next(steps)
-            Button(
+            PrimaryPillButton(
+                text = if (nextStep == RuleBuilderStep.Review) reviewActionLabel(ruleType) else "Continue",
                 onClick = onContinue,
-                enabled = canContinue,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = if (nextStep == RuleBuilderStep.Review) reviewActionLabel(ruleType) else "Continue")
-            }
+                enabled = canContinue
+            )
+            if (!canContinue && saveHint != null) FooterNote(saveHint)
         }
     }
 }
+
+private fun saveHint(
+    ruleType: EarnItRuleStore.RuleType,
+    draft: RuleDraftUiState,
+    requirements: List<EarnItRuleStore.RuleRequirement>
+): String? = when {
+    ruleType == EarnItRuleStore.RuleType.EarnRewardTime && draft.selectedEarnApps.isEmpty() -> "Choose at least one app that earns to continue"
+    ruleType == EarnItRuleStore.RuleType.CompleteToUnlock && requirements.isEmpty() -> "Add at least one requirement to continue"
+    !draft.hasProtectedTargets() -> "Choose at least one app to lock to save"
+    draft.activeDays.isEmpty() -> "Pick at least one day"
+    else -> null
+}
+
 private fun stepIsComplete(
     ruleType: EarnItRuleStore.RuleType,
     step: RuleBuilderStep,
@@ -2166,7 +2203,7 @@ private fun canContinue(
 ): Boolean {
     return when (step) {
         RuleBuilderStep.Earn -> when (ruleType) {
-            EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty()
+            EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty() && draft.hasProtectedTargets()
             EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }

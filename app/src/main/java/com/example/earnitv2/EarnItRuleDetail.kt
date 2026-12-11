@@ -70,7 +70,7 @@ internal enum class RuleDetailOverflowAction {
     Delete
 }
 
-private enum class EditGateState {
+internal enum class EditGateState {
     Hidden,
     Confirm,
     Counting,
@@ -192,19 +192,15 @@ internal fun EarnItRuleDetail(
     BackHandler(onBack = logicalBack)
 
     if (editGateState != EditGateState.Hidden) {
-        RuleManagementSurface(
-            title = "Edit Rule",
-            onBack = logicalBack,
+        EditGateScreen(
+            ruleName = editGateRuleName(rule),
+            state = editGateState,
+            countdownSeconds = editCountdownSeconds,
+            totalSeconds = 10,
+            onContinue = { onEditRule(rule) },
+            onCancel = { editGateState = EditGateState.Hidden },
             modifier = modifier
-        ) {
-            EditRuleGateCard(
-                state = editGateState,
-                countdownSeconds = editCountdownSeconds,
-                onStartCountdown = { editGateState = EditGateState.Counting },
-                onContinue = { onEditRule(rule) },
-                onCancel = { editGateState = EditGateState.Hidden }
-            )
-        }
+        )
         return
     }
 
@@ -279,7 +275,7 @@ internal fun EarnItRuleDetail(
         RuleDetailTopBar(
             rule = rule,
             onBack = logicalBack,
-            onEditRule = { editGateState = EditGateState.Confirm },
+            onEditRule = { editGateState = EditGateState.Counting },
             onQuickPause = { quickPauseActive = true },
             onMorePauseOptions = { pauseSheetState = PauseSheetState.Options },
             onOpenStrictMode = onOpenStrictMode,
