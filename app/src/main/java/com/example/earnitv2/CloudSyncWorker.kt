@@ -32,6 +32,7 @@ internal object CloudSync {
     /** Minimum gap between syncs started by everyday activity (opening apps). */
     private const val NUDGE_INTERVAL_MILLIS = 60_000L
     @Volatile private var lastNudgeAtMillis = 0L
+    @Volatile private var trailingQueuedForNudgeAtMillis = -1L
 
     /**
      * Called on every app switch. Keeps earned time close to live across devices without a
@@ -39,10 +40,36 @@ internal object CloudSync {
      */
     fun nudge(context: Context) {
         val now = System.currentTimeMillis()
-        if (now - lastNudgeAtMillis < NUDGE_INTERVAL_MILLIS) return
+        val sinceLast = now - lastNudgeAtMillis
+        if (sinceLast < NUDGE_INTERVAL_MILLIS) {
+            // Still send what happened in this minute (for example the last minutes of a
+            // Complete-to-Unlock requirement) once the minute is up, instead of waiting for the
+            // next app switch or the 15-minute background sync. Queued once per minute.
+            if (trailingQueuedForNudgeAtMillis == lastNudgeAtMillis) return
+            trailingQueuedForNudgeAtMillis = lastNudgeAtMillis
+            if (CloudSyncStore(context.applicationContext).session() == null) return
+            CloudSyncWorker.syncLater(context, NUDGE_INTERVAL_MILLIS - sinceLast)
+            return
+        }
         lastNudgeAtMillis = now
         if (CloudSyncStore(context.applicationContext).session() == null) return
         CloudSyncWorker.syncSoon(context, replaceRunning = false)
+    }
+
+    /** Minimum gap between syncs started by a block screen that is waiting on another device. */
+    private const val WAITING_SCREEN_INTERVAL_MILLIS = 10_000L
+    @Volatile private var lastWaitingScreenSyncAtMillis = 0L
+
+    /**
+     * Runs one sync on the calling (background) thread for a screen that is waiting on progress
+     * from another device. Returns true when it ran and succeeded, so the caller can re-check.
+     */
+    fun syncForWaitingScreen(context: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastWaitingScreenSyncAtMillis < WAITING_SCREEN_INTERVAL_MILLIS) return false
+        lastWaitingScreenSyncAtMillis = now
+        if (!isSignedIn(context)) return false
+        return runCatching { engine(context).sync().outcome == CloudSyncOutcome.Synced }.getOrDefault(false)
     }
 
     fun isSignedIn(context: Context): Boolean = CloudSyncStore(context.applicationContext).session() != null
@@ -82,6 +109,7 @@ class CloudSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     companion object {
         private const val PERIODIC_WORK = "cloud_sync_periodic"
         private const val ONE_TIME_WORK = "cloud_sync_now"
+        private const val TRAILING_WORK = "cloud_sync_trailing"
 
         private fun networkConstraints() = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -105,10 +133,21 @@ class CloudSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 .enqueueUniqueWork(ONE_TIME_WORK, policy, request)
         }
 
+        /** Queues one sync after [delayMillis]; a sync already waiting is kept, not pushed back. */
+        fun syncLater(context: Context, delayMillis: Long) {
+            val request = OneTimeWorkRequestBuilder<CloudSyncWorker>()
+                .setConstraints(networkConstraints())
+                .setInitialDelay(delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                .build()
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(TRAILING_WORK, ExistingWorkPolicy.KEEP, request)
+        }
+
         fun cancel(context: Context) {
             val workManager = WorkManager.getInstance(context.applicationContext)
             workManager.cancelUniqueWork(PERIODIC_WORK)
             workManager.cancelUniqueWork(ONE_TIME_WORK)
+            workManager.cancelUniqueWork(TRAILING_WORK)
         }
     }
 }

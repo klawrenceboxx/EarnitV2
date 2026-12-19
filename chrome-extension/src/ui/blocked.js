@@ -124,11 +124,22 @@ function pauseControl(rule) {
 
 // Time earned in another tab can unlock this one; re-render when the ledger changes.
 // Only re-render when this site actually opens up, so typing isn't interrupted.
+// remoteLedger is time earned and Complete-to-Unlock progress made on the phone.
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local" || countdownTimer) return;
-  if (!(changes.ledger || changes.rules || changes.pauses || changes.commitments)) return;
+  if (!(changes.ledger || changes.rules || changes.pauses || changes.commitments || changes.remoteLedger)) return;
   const info = await send("blockInfo", { url: target });
   if (info?.allowed || changes.rules) render();
 });
 
+// Progress made on the phone should open this page without waiting for the next background
+// sync, so pull it now and every 30 seconds while the page is on screen.
+const REMOTE_REFRESH_MS = 30_000;
+function refreshFromPhone() {
+  if (document.visibilityState === "visible") send("syncNow").catch(() => {});
+}
+document.addEventListener("visibilitychange", refreshFromPhone);
+setInterval(refreshFromPhone, REMOTE_REFRESH_MS);
+
 render();
+refreshFromPhone();

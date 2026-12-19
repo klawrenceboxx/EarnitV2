@@ -128,6 +128,8 @@ A Rule pulled from the server arrives switched on; on Android the free-plan acti
 | Activity | on app switches, at most once a minute | every minute (alarm), and 1.5 s after a rule is saved or deleted |
 | Background | every 15 minutes (WorkManager) | — |
 | App opened | if the last sync is older than 15 minutes | — |
+| After activity inside the one-minute gap | one trailing sync when the minute is up | — |
+| Block screen waiting on another device (Complete to Unlock, out of Reward Time) | right away, then every 30 s while it is on screen; opens the app or site once allowed | right away, then every 30 s while the page is visible; reloads once allowed |
 
 ## Known limits
 
@@ -136,6 +138,8 @@ A Rule pulled from the server arrives switched on; on Android the free-plan acti
 - Clocks: last-writer-wins for Rules trusts each device's clock.
 - Changing a Rule's terms resets that device's own balance for the day (as before); other devices' rows for the day still count.
 - Strict Mode itself is not synced yet.
+- The daily commitment ("What will you get done today?") is per device, so a Complete-to-Unlock
+  Rule that requires it asks on each device.
 - There is no in-app account deletion yet. Deleting the user in Supabase Auth cascades to their rows.
 
 ## Backend setup
