@@ -17,6 +17,7 @@ import {
   effectiveEarnDomains,
 } from "./core/rules.js";
 import * as Strict from "./core/strict.js";
+import * as Pauses from "./core/pauses.js";
 import { isValidEmail } from "./core/sync.js";
 import { createSync, emptySyncState } from "./sync/engine.js";
 import { SupabaseBackend, SyncError } from "./sync/supabase.js";
@@ -34,6 +35,9 @@ const DEFAULT_STATE = {
   blockedAttempts: {},
   onboarded: false,
   strict: Strict.inactive(),
+  settings: Pauses.defaultSettings(), // pause wait and daily pause limit
+  pauseLog: {}, // { dayKey: pauses started that day }
+  pauseReasons: {}, // { ruleId: reason picked for the running pause }
   sync: emptySyncState(), // account session, rule journal, device id
   remoteLedger: null, // other devices' earned/spent time today: { day, rules: { id: { issued, consumed, progress } } }
 };
@@ -274,6 +278,9 @@ const handlers = {
           strict: state.strict,
           strictProtecting: Strict.isProtecting(state.strict),
           incognitoAllowed: await chrome.extension.isAllowedIncognitoAccess(),
+          settings: Pauses.normalizeSettings(state.settings),
+          pausesUsedToday: state.pauseLog[dayKey] || 0,
+          pausesLeftToday: Pauses.pausesLeft(state.settings, state.pauseLog[dayKey] || 0),
           sync: syncSummary(state),
         },
       };
@@ -327,13 +334,37 @@ const handlers = {
     });
   },
 
-  async pause({ ruleId, minutes }) {
-    const mins = Math.min(60, Math.max(1, Number(minutes) || 5));
+  async pause({ ruleId, length, reason }) {
     return withState((state) => {
       const rule = state.rules.find((r) => r.id === ruleId);
+      if (!rule) return { result: { ok: false, error: "That rule no longer exists." } };
       if (Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
-      state.pauses[ruleId] = Date.now() + mins * 60_000;
-      return { result: { ok: true, until: state.pauses[ruleId] }, save: ["pauses"] };
+      const until = Pauses.pauseEndsAt(length, new Date());
+      if (!until) return { result: { ok: false, error: "Pick how long to pause for." } };
+      const day = todayKey();
+      const left = Pauses.pausesLeft(state.settings, state.pauseLog[day] || 0);
+      if (left === 0) return { result: { ok: false, error: "You've used all your pauses for today. They reset at midnight." } };
+      state.pauses[ruleId] = until;
+      state.pauseReasons[ruleId] = String(reason || "").slice(0, 80);
+      state.pauseLog[day] = (state.pauseLog[day] || 0) + 1;
+      Pauses.prunePauseLog(state.pauseLog);
+      return { result: { ok: true, until }, save: ["pauses", "pauseLog", "pauseReasons"] };
+    });
+  },
+
+  async saveSettings({ settings }) {
+    return withState((state) => {
+      const next = Pauses.normalizeSettings({ ...state.settings, ...settings });
+      const current = Pauses.normalizeSettings(state.settings);
+      // Strict Mode only allows making pausing harder: a longer wait or fewer pauses.
+      if (Strict.isProtecting(state.strict)) {
+        const limit = (v) => (v == null ? Infinity : v);
+        if (next.pauseWaitSeconds < current.pauseWaitSeconds || limit(next.pausesPerDay) > limit(current.pausesPerDay)) {
+          return { result: { ok: false, error: "Strict Mode is on, so pausing can only get stricter until it ends." } };
+        }
+      }
+      state.settings = next;
+      return { result: { ok: true, settings: next }, save: ["settings"] };
     });
   },
 

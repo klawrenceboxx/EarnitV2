@@ -1,4 +1,4 @@
-import { RULE_TYPE_META, formatDuration, ratioLabel, ruleTitle, scheduleLabel, RuleType } from "../core/rules.js";
+import { RULE_TYPE_META, formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RuleType, effectiveBlockedDomains } from "../core/rules.js";
 
 export function send(type, payload = {}) {
   return chrome.runtime.sendMessage({ type, ...payload });
@@ -6,9 +6,10 @@ export function send(type, payload = {}) {
 
 /** Tiny element builder: h("div", { class: "card" }, child, "text") */
 export function h(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
+  const svg = tag === "svg" || attrs?.__svg;
+  const node = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
+    if (v == null || v === false || k === "__svg") continue;
     if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
     else if (k === "html") node.innerHTML = v; // only ever used with our own static SVG strings
     else node.setAttribute(k, v === true ? "" : v);
@@ -20,69 +21,178 @@ export function h(tag, attrs = {}, ...children) {
   return node;
 }
 
-export const ICONS = {
-  // sprout = earn, lock = complete, clock = schedule (same metaphors as the Android app)
-  EarnRewardTime:
-    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-9"/><path d="M12 12c0-4 3-7 8-7 0 4-3 7-8 7z"/><path d="M12 14c0-3-2.5-5.5-7-5.5 0 3 2.5 5.5 7 5.5z"/></svg>',
-  CompleteToUnlock:
-    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
-  ScheduledBlock:
-    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-};
-
-export function typeIcon(type) {
-  return h("div", { class: `icon-dot type-${RULE_TYPE_META[type].accent}`, html: ICONS[type] });
-}
-
-export function typeBadge(type) {
-  return h("span", { class: `badge type-${RULE_TYPE_META[type].accent}` }, RULE_TYPE_META[type].label);
-}
-
-/** One-line status for a rule, e.g. "4m 30s available" or "Blocking now". */
-export function ruleStatus(view) {
-  const { rule, snapshot, pausedUntil, activeNow } = view;
-  if (!rule.enabled) return { text: "Off", tone: "warn" };
-  if (pausedUntil) return { text: `Paused until ${new Date(pausedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`, tone: "warn" };
-  if (!activeNow) return { text: "Not blocking now (outside schedule)", tone: "warn" };
-  switch (rule.type) {
-    case RuleType.EarnRewardTime:
-      return snapshot.remainingRewardSeconds > 0
-        ? { text: `${formatDuration(snapshot.remainingRewardSeconds)} available`, tone: "ok" }
-        : { text: snapshot.rewardIssuedSeconds > 0 ? "Out of earned time" : "No time earned yet", tone: "warn" };
-    case RuleType.CompleteToUnlock: {
-      const done = rule.requirements.filter((r) => (snapshot.requirementProgressSeconds[r.id] || 0) >= r.requiredSeconds).length;
-      return done === rule.requirements.length
-        ? { text: "Unlocked for today", tone: "ok" }
-        : { text: `${done} of ${rule.requirements.length} done`, tone: "warn" };
-    }
-    case RuleType.ScheduledBlock:
-      return { text: "Blocking now", tone: "warn" };
-  }
-  return { text: "", tone: "ok" };
-}
-
-export function requirementBars(view) {
-  const { rule, snapshot } = view;
-  return rule.requirements.map((r) => {
-    const got = snapshot.requirementProgressSeconds[r.id] || 0;
-    const pct = Math.min(100, Math.round((got / r.requiredSeconds) * 100));
-    return h(
-      "div",
-      { class: "stack", style: "--c: var(--complete)" },
-      h("div", { class: "row between small" }, h("span", {}, requirementLabel(r)), h("span", { class: "muted" }, `${formatDuration(Math.min(got, r.requiredSeconds))} / ${formatDuration(r.requiredSeconds)}`)),
-      h("div", { class: "bar" }, h("span", { style: `width:${pct}%` }))
-    );
+/** The EarnIt glasses logo (two clock faces). `simple` drops the hands for tiny sizes. */
+export function logo(width = 40, simple = false) {
+  const hands = simple ? "" : '<g stroke="#1a1210" stroke-width="8" stroke-linecap="round" fill="none"><path d="M48 64V40M48 64l13-8M152 64l17-17M152 64l-12-9"/></g>';
+  const ticks = width >= 90 ? '<g stroke="#1a1210" stroke-width="6" stroke-linecap="round"><path d="M48 30v4M48 94v4M14 64h4M78 64h4M152 30v4M152 94v4M118 64h4M182 64h4"/></g>' : "";
+  return h("span", {
+    class: "logo",
+    "aria-hidden": "true",
+    style: `display:inline-flex;width:${width}px`,
+    html: `<svg viewBox="0 0 200 110" width="${width}"><path d="M80 52q20-18 40 0" fill="none" stroke="#f5b8a8" stroke-width="9"/><circle cx="48" cy="64" r="40" fill="#f5b8a8"/><circle cx="152" cy="64" r="40" fill="#f5b8a8"/>${hands}${ticks}</svg>`,
   });
 }
 
-/** "leetcode.com", or "Duolingo (phone app)" for a requirement from the phone. */
-export function requirementLabel(r) {
-  if (r.id && !r.id.startsWith("web:")) return r.domain ? `${r.name} (app or ${r.domain})` : `${r.name} (phone app)`;
-  return r.domain;
+const svg = (body, size = 22, sw = 2) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+
+export const ICON = {
+  // Same metaphors as the phone: arrow up = earn, lock = complete, clock = schedule.
+  EarnRewardTime: (s) => svg('<path d="M12 19V5M5 12l7-7 7 7"/>', s, 2.2),
+  CompleteToUnlock: (s) => svg('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s),
+  ScheduledBlock: (s) => svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l-3 2"/>', s),
+  chevron: (s = 18) => svg('<path d="M9 6l6 6-6 6"/>', s),
+  back: (s = 18) => svg('<path d="M15 6l-6 6 6 6"/>', s, 2.2),
+  plus: (s = 16) => svg('<path d="M12 5v14M5 12h14"/>', s, 2.4),
+  close: (s = 16) => svg('<path d="M6 6l12 12M18 6L6 18"/>', s),
+  external: (s = 18) => svg('<path d="M7 17L17 7M9 7h8v8"/>', s, 2.2),
+  check: (s = 16) => svg('<path d="M5 12l5 5 9-10"/>', s, 2.6),
+  updown: (s = 14) => svg('<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>', s, 2.2),
+  pause: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>`,
+  shield: (s = 20) => svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>', s),
+  shieldLock: (s = 40) => svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10 11V9.5a2 2 0 0 1 4 0V11"/>', s),
+  sync: (s = 18) => svg('<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>', s),
+  gear: (s = 18) => svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', s),
+};
+
+const TYPE_CLASS = { EarnRewardTime: "c-earn", CompleteToUnlock: "c-complete", ScheduledBlock: "c-schedule" };
+export const typeClass = (type) => TYPE_CLASS[type] || "c-muted";
+
+export function typeIcon(type, small = false) {
+  return h("span", { class: `type-icon ${small ? "sm" : ""} ${typeClass(type)}`, html: ICON[type](small ? 18 : 22) });
 }
 
-export function siteLink(domain) {
-  return h("a", { href: `https://${domain}`, target: "_blank", rel: "noopener", class: "btn secondary small" }, `Open ${domain}`);
+/** Site icon from Chrome's favicon cache, with a lettered tile underneath while it loads or if there is none. */
+const FAV_COLORS = ["#7fb0f0", "#8fcb8f", "#f08a7e", "#c9a2e0", "#e8c28a", "#e8e2dc", "#6fa8dc"];
+export function favicon(domain) {
+  const letter = (domain || "?").replace(/^www\./, "")[0]?.toUpperCase() || "?";
+  const color = FAV_COLORS[[...(domain || "")].reduce((a, c) => a + c.charCodeAt(0), 0) % FAV_COLORS.length];
+  const tile = h("span", { class: "fav", style: `background:${color}` }, letter);
+  if (domain && chrome.runtime?.getURL) {
+    const img = h("img", { alt: "", src: `${chrome.runtime.getURL("/_favicon/")}?pageUrl=${encodeURIComponent("https://" + domain)}&size=32` });
+    // Chrome returns a grey globe for unknown sites; keep the letter tile unless a real icon loads.
+    img.addEventListener("load", () => {
+      if (img.naturalWidth >= 16) { tile.textContent = ""; tile.style.background = "#fff"; tile.append(img); }
+    });
+  }
+  return tile;
 }
 
-export { formatDuration, ratioLabel, ruleTitle, scheduleLabel, RULE_TYPE_META, RuleType };
+/** "1:35" style balance (hours:minutes), as on the phone's Today screen. */
+export function formatBalance(seconds) {
+  const m = Math.floor(Math.max(0, seconds) / 60);
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** "1 h 35 min", "12 min", "45 s". */
+export function formatLong(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  const hh = Math.floor(m / 60);
+  return hh ? `${hh} h ${m % 60} min` : `${m} min`;
+}
+
+export const timeOfDay = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+function list(items) {
+  if (items.length <= 1) return items.join("");
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+export function blockedLabel(rule) {
+  const sites = effectiveBlockedDomains(rule);
+  return sites.length > 3 ? `${sites.slice(0, 2).join(", ")} and ${sites.length - 2} more` : list(sites) || "no sites yet";
+}
+
+function windowLabel(rule) {
+  const w = rule.timeWindows[0];
+  if (!w || (w.startMinute === 0 && w.endMinute === 1440)) return "";
+  return ` ${formatMinute(w.startMinute)} to ${formatMinute(w.endMinute)}`;
+}
+
+/** One plain sentence per rule, like the phone's rule cards. */
+export function ruleSentence(rule) {
+  switch (rule.type) {
+    case RuleType.EarnRewardTime:
+      return `Every 10 min on your earn sites adds ${rule.rewardSecondsPerProductiveSecond} min to ${blockedLabel(rule)}`;
+    case RuleType.CompleteToUnlock: {
+      const reqs = rule.requirements.map((r) => `${Math.round(r.requiredSeconds / 60)} min on ${r.domain || r.name}`);
+      return `${list(reqs)} ${reqs.length > 1 ? "unlock" : "unlocks"} ${blockedLabel(rule)} for the rest of today`;
+    }
+    case RuleType.ScheduledBlock: {
+      const days = scheduleLabel(rule).split(",")[0];
+      return `${blockedLabel(rule)} locked${windowLabel(rule) || " all day"}, ${days.toLowerCase()}`;
+    }
+  }
+  return "";
+}
+
+export function requirementTotals(view) {
+  const { rule, snapshot } = view;
+  let got = 0;
+  let need = 0;
+  let done = 0;
+  for (const r of rule.requirements) {
+    const p = Math.min(r.requiredSeconds, snapshot.requirementProgressSeconds[r.id] || 0);
+    got += p;
+    need += r.requiredSeconds;
+    if (p >= r.requiredSeconds) done += 1;
+  }
+  return { got, need, done, count: rule.requirements.length };
+}
+
+/** Status chip for a rule: { text, cls, kind }. */
+export function ruleStatus(view) {
+  const { rule, snapshot, pausedUntil, activeNow } = view;
+  if (!rule.enabled) return { text: "Off", cls: "c-muted", kind: "off" };
+  if (pausedUntil) return { text: `Paused · back at ${timeOfDay(pausedUntil)}`, cls: "c-paused", kind: "paused" };
+  if (!activeNow) return { text: "Not active right now", cls: "c-muted", kind: "idle" };
+  switch (rule.type) {
+    case RuleType.EarnRewardTime:
+      return snapshot.remainingRewardSeconds > 0
+        ? { text: `Earn · ${formatBalance(snapshot.remainingRewardSeconds)} ready`, cls: "c-earn", kind: "ok" }
+        : { text: "Earn · none ready yet", cls: "c-earn", kind: "empty" };
+    case RuleType.CompleteToUnlock: {
+      const t = requirementTotals(view);
+      return t.done === t.count
+        ? { text: "Unlocked for today", cls: "c-complete", kind: "ok" }
+        : { text: `Locked · ${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min`, cls: "c-complete", kind: "locked" };
+    }
+    case RuleType.ScheduledBlock:
+      return { text: "Locked now", cls: "c-schedule", kind: "locked" };
+  }
+  return { text: "", cls: "c-muted", kind: "idle" };
+}
+
+export function statusChip(view) {
+  const st = ruleStatus(view);
+  const mark = st.kind === "paused" ? h("span", { html: ICON.pause(11), style: "display:inline-flex" }) : h("span", { class: "dot" });
+  return h("span", { class: `chip ${st.cls}` }, mark, st.text);
+}
+
+/** Reward Time ready across all Earn rules (what the phone's Today card shows). */
+export function totalReward(views) {
+  return views
+    .filter((v) => v.rule.enabled && v.rule.type === RuleType.EarnRewardTime && !v.pausedUntil)
+    .reduce((sum, v) => sum + v.snapshot.remainingRewardSeconds, 0);
+}
+
+/** Focus time today: the most any Earn or Complete rule has counted (they often share sites). */
+export function focusToday(views) {
+  return views.reduce((max, v) => {
+    const t = v.rule.type === RuleType.CompleteToUnlock ? requirementTotals(v).got : v.snapshot.productiveCreditedSeconds;
+    return Math.max(max, t || 0);
+  }, 0);
+}
+
+export function pageHeader(active) {
+  return h("header", { class: "topbar" },
+    h("a", { class: "brand", href: "options.html#today" }, logo(40), "EarnIt"),
+    h("nav", { class: "tabs", "aria-label": "EarnIt" },
+      h("a", { href: "options.html#today", "aria-current": active === "today" ? "page" : null }, "Today"),
+      h("a", { href: "options.html#settings", "aria-current": active === "settings" ? "page" : null }, "Settings")));
+}
+
+export { formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RULE_TYPE_META, RuleType };

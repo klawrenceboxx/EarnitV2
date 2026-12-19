@@ -2,20 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <title>EarnIt</title>
   <link rel="stylesheet" href="orloj.css" />
   <style>
-    body { width: 360px; padding: 16px; }
-    header img { width: 28px; height: 28px; }
-    .rule { padding: 12px 14px; }
+    body { width: 380px; padding: 16px; }
+    .pop > * + * { margin-top: 12px; }
+    .rrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; color: var(--text); }
+    .rrow:hover { background: var(--surface-raised); color: var(--text); }
+    .rrow .t { display: block; font-size: 14px; font-weight: 600; }
+    .rrow .s { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card { padding: 16px 18px; }
   </style>
 </head>
-<body class="stack">
-  <header class="row between">
-    <div class="row"><img src="../../icons/icon-48.png" alt="" /><h2>EarnIt</h2></div>
-    <button class="btn quiet small" id="manage">Rules</button>
-  </header>
-  <section id="site"></section>
-  <section id="rules" class="stack"></section>
+<body>
+  <main class="pop">
+    <header class="row">
+      <span id="logo"></span>
+      <strong class="grow" style="font-size:17px">EarnIt</strong>
+      <button class="icon-btn" id="settings" aria-label="Settings" title="Settings"></button>
+    </header>
+    <section id="balance"></section>
+    <section id="site"></section>
+    <section id="rules"></section>
+    <section id="commitment"></section>
+  </main>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

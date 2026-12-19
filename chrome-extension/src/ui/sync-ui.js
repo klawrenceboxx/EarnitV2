@@ -1,5 +1,5 @@
 // "Sync with your phone" card on the rules page: email one-time code sign-in and status.
-import { send, h } from "./common.js";
+import { send, h, ICON } from "./common.js";
 
 const ui = { email: "", code: "", codeSent: false, busy: false, message: null, error: false };
 let lastKey = null;
@@ -28,12 +28,12 @@ export function renderSyncCard(root, state, refresh) {
     }
   };
   const note = ui.message ? h("p", { class: ui.error ? "error small" : "small muted" }, ui.message) : "";
+  const icon = (cls) => h("span", { class: `type-icon sm ${cls}`, html: ICON.sync(18) });
 
   if (!s.configured) {
     root.replaceChildren(
-      h("div", { class: "card stack" },
-        h("h3", {}, "Sync with your phone"),
-        h("p", { class: "small muted" }, "Sync isn't switched on in this build yet. Add the Supabase URL and key to src/sync/config.js."))
+      h("div", { class: "group" }, h("div", { class: "gr" }, icon("c-muted"),
+        h("span", { class: "grow" }, "Sync isn't set up", h("span", { class: "sub" }, "Add the Supabase URL and key to src/sync/config.js."))))
     );
     return;
   }
@@ -41,21 +41,20 @@ export function renderSyncCard(root, state, refresh) {
   if (s.email) {
     const last = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString([], { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" }) : "not yet";
     const problem = s.lastOutcome && s.lastOutcome !== "Synced" ? h("p", { class: "error small" }, s.lastMessage || "The last sync didn't finish.") : "";
+    const ok = !s.lastOutcome || s.lastOutcome === "Synced";
     root.replaceChildren(
-      h("div", { class: "card stack" },
-        h("div", { class: "row between" },
-          h("div", {}, h("h3", {}, "Synced with your phone"), h("p", { class: "small muted" }, `${s.email} · last synced ${last}`)),
-          h("span", { class: "badge type-earn" }, "On")),
-        h("p", { class: "small muted" }, "Rules and today's earned time are shared with the EarnIt app on your phone. Time earned there can be spent here, and the other way round. Syncs every minute."),
-        problem,
-        note,
-        h("div", { class: "row" },
+      h("div", { class: "group" },
+        h("div", { class: "gr" }, icon(ok ? "c-earn" : "c-paused"),
+          h("span", { class: "grow", style: "font-size:16px" }, ok ? "Synced" : "Last sync didn't finish",
+            h("span", { class: "sub" }, ok ? `Rules and Reward Time match your phone. Last sync ${last}.` : s.lastMessage || "Try again in a moment.")),
           h("button", { class: "btn secondary small", disabled: ui.busy, onclick: () => run(async () => {
             const res = await send("syncNow");
             ui.error = !res?.ok;
             ui.message = res?.ok ? "Up to date." : res?.report?.message || "Sync didn't finish. Try again.";
-          }) }, ui.busy ? "Syncing…" : "Sync now"),
-          h("button", { class: "btn quiet small", disabled: ui.busy, onclick: () => run(async () => {
+          }) }, ui.busy ? "Syncing…" : "Sync now")),
+        h("div", { class: "gr" },
+          h("span", { class: "grow muted" }, `Signed in as ${s.email}`, note ? h("span", { class: "sub" }, note) : ""),
+          h("button", { class: "link-btn", disabled: ui.busy, onclick: () => run(async () => {
             await send("syncSignOut");
             Object.assign(ui, { codeSent: false, code: "", error: false, message: "Signed out. Your rules stay in this browser." });
           }) }, "Sign out")))
@@ -65,9 +64,8 @@ export function renderSyncCard(root, state, refresh) {
 
   const emailInput = h("input", { type: "email", placeholder: "you@example.com", value: ui.email, oninput: (e) => (ui.email = e.target.value), disabled: ui.codeSent || ui.busy });
   const children = [
-    h("h3", {}, "Sync with your phone"),
-    h("p", { class: "small muted" }, "Sign in with the same email you use in the EarnIt app on your phone. Your rules and today's earned time will be shared between them."),
-    h("label", { class: "field" }, h("span", {}, "Email"), emailInput),
+    h("div", { class: "row", style: "align-items:flex-start" }, icon("c-muted"), h("p", { class: "grow muted", style: "font-size:15px" }, "Sign in with the same email you use in the EarnIt app on your phone. Your rules and today's earned time will be shared between them.")),
+    h("label", { class: "stack", style: "display:block" }, h("span", { class: "label" }, "Email"), emailInput),
   ];
   if (!ui.codeSent) {
     children.push(
@@ -81,7 +79,7 @@ export function renderSyncCard(root, state, refresh) {
     );
   } else {
     children.push(
-      h("label", { class: "field" }, h("span", {}, "Code from the email"),
+      h("label", { class: "stack", style: "display:block" }, h("span", { class: "label" }, "Code from the email"),
         h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "10", value: ui.code, oninput: (e) => (ui.code = e.target.value), disabled: ui.busy })),
       note,
       h("div", { class: "row" },
@@ -91,7 +89,7 @@ export function renderSyncCard(root, state, refresh) {
           if (res?.ok) Object.assign(ui, { codeSent: false, code: "", message: res.report?.outcome === "Synced" ? "Signed in and synced." : res.report?.message || "Signed in." });
           else ui.message = res?.error;
         }) }, ui.busy ? "Checking…" : "Sign in"),
-        h("button", { class: "btn quiet", disabled: ui.busy, onclick: () => { Object.assign(ui, { codeSent: false, code: "", message: null }); rerender(); } }, "Use a different email"))
+        h("button", { class: "btn secondary", disabled: ui.busy, onclick: () => { Object.assign(ui, { codeSent: false, code: "", message: null }); rerender(); } }, "Use a different email"))
     );
   }
   root.replaceChildren(h("div", { class: "card stack" }, ...children));
