@@ -110,6 +110,7 @@ internal fun EarnItRuleDetail(
     onPauseRuleFor: (EarnItRuleStore.Rule, Long, String?) -> Unit,
     onResumeRule: (EarnItRuleStore.Rule) -> Unit,
     onToggleDailyCommitment: (EarnItRuleStore.Rule, Boolean) -> Unit,
+    onTodosChanged: () -> Unit,
     isProtectedByStrictMode: Boolean,
     strictModeConfiguration: GlobalStrictModeConfiguration?,
     onOpenStrictMode: () -> Unit,
@@ -257,6 +258,7 @@ internal fun EarnItRuleDetail(
                 rewardApps = detail.card.rewardApps,
                 onOpenRequirementApp = onOpenEarnApp,
                 onToggleDailyCommitment = { enabled -> onToggleDailyCommitment(rule, enabled) },
+                onTodosChanged = onTodosChanged,
                 onOpenBfHistory = { bfHistoryOpen = true }
             )
             EarnItRuleStore.RuleType.ScheduledBlock -> ScheduledBlockAppsCard(
@@ -656,14 +658,31 @@ private fun CompleteToUnlockDetailCard(
     rewardApps: List<EarnItAppUiState>,
     onOpenRequirementApp: (String) -> Unit,
     onToggleDailyCommitment: (Boolean) -> Unit,
+    onTodosChanged: () -> Unit,
     onOpenBfHistory: () -> Unit
 ) {
     val context = LocalContext.current
     var showReviewDialog by remember { mutableStateOf(false) }
     var todayCommitment by remember { mutableStateOf(BenjaminFranklinStore.today(context)) }
 
+    var todos by remember { mutableStateOf(DailyTodoStore.today(context)) }
+    val saveTodos = { updated: DailyTodoList ->
+        todos = updated
+        onTodosChanged()
+    }
+
     SectionContainer(title = "Complete to unlock") {
         completeToUnlockDetailRequirements(progress).forEach { requirement ->
+            if (requirement.isTodos) {
+                DailyTodosCard(
+                    list = todos,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onSetDone = { todo, done -> saveTodos(DailyTodoStore.setDone(context, todo.id, done)) },
+                    onAdd = { saveTodos(DailyTodoStore.add(context, it)) },
+                    onRemove = { saveTodos(DailyTodoStore.remove(context, it.id)) }
+                )
+                return@forEach
+            }
             AppActionRow(
                 app = EarnItAppUiState(requirement.packageName, requirement.name),
                 secondaryText = requirement.progressLabel,
@@ -1064,6 +1083,7 @@ internal fun ruleDetailShowsScheduledBlockPrecedenceNote(rule: EarnItRuleStore.R
 }
 
 internal fun requirementDurationLabel(requirement: EarnItRuleStore.RuleRequirement): String {
+    if (requirement.isTodos) return "Up to ${DailyTodos.MAX_PER_DAY} a day, all checked off"
     return "${(requirement.requiredSeconds / 60L).coerceAtLeast(1L)} min required"
 }
 

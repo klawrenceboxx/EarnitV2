@@ -99,6 +99,7 @@ fun EarnItRuleBuilder(
     onCloseRequirementPicker: () -> Unit,
     onSelectRequirementMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit,
     onSelectRatio: (Int) -> Unit,
@@ -198,6 +199,7 @@ fun EarnItRuleBuilder(
                             onClosePicker = onCloseRequirementPicker,
                             onSelectMinutes = onSelectRequirementMinutes,
                             onSaveRequirement = onSaveRequirement,
+                            onAddTodos = onAddTodos,
                             onEditRequirement = onEditRequirement,
                             onDeleteRequirement = onDeleteRequirement
                         )
@@ -733,6 +735,7 @@ private fun RequirementsStep(
     onClosePicker: () -> Unit,
     onSelectMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit
 ) {
@@ -771,6 +774,11 @@ private fun RequirementsStep(
                 }
                 OutlinedButton(onClick = onOpenPicker, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "Add requirement")
+                }
+                if (requirements.includesAppTime() && requirements.none { it.isTodos }) {
+                    TextButton(onClick = onAddTodos, modifier = Modifier.fillMaxWidth()) {
+                        Text(text = "Also check off my to-dos")
+                    }
                 }
             }
         }
@@ -952,11 +960,13 @@ private fun RequirementCard(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(text = requirement.app.name, style = MaterialTheme.typography.titleSmall)
-            Text(text = "${requirement.requiredSeconds / 60L} min required", style = MaterialTheme.typography.bodyMedium)
+            Text(text = requirementDurationLabel(requirement), style = MaterialTheme.typography.bodyMedium)
             if (website.isNotEmpty()) IncludedWebsiteText(website)
         }
-        TextButton(onClick = onEdit) {
-            Text(text = "Edit")
+        if (!requirement.isTodos) {
+            TextButton(onClick = onEdit) {
+                Text(text = "Edit")
+            }
         }
         TextButton(onClick = onDelete) {
             Text(text = "Remove")
@@ -2214,7 +2224,7 @@ private fun ReviewRequirementsSection(requirements: List<EarnItRuleStore.RuleReq
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(text = requirement.app.name, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${requirement.requiredSeconds / 60L} min",
+                            text = if (requirement.isTodos) "All checked off" else "${requirement.requiredSeconds / 60L} min",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2316,6 +2326,7 @@ private fun saveHint(
 ): String? = when {
     ruleType == EarnItRuleStore.RuleType.EarnRewardTime && draft.selectedEarnApps.isEmpty() -> "Choose at least one app that earns to continue"
     ruleType == EarnItRuleStore.RuleType.CompleteToUnlock && requirements.isEmpty() -> "Add at least one requirement to continue"
+    ruleType == EarnItRuleStore.RuleType.CompleteToUnlock && !requirements.includesAppTime() -> "To-dos need an app alongside them. Add one to continue"
     !draft.hasProtectedTargets() -> "Choose at least one app to lock to save"
     draft.activeDays.isEmpty() -> "Pick at least one day"
     else -> null
@@ -2330,7 +2341,7 @@ private fun stepIsComplete(
     return when (step) {
         RuleBuilderStep.Earn -> when (ruleType) {
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Reward -> draft.hasProtectedTargets()
@@ -2350,7 +2361,7 @@ private fun stepIsEnabled(
         RuleBuilderStep.Earn -> true
         RuleBuilderStep.Reward -> when (ruleType) {
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Exchange -> draft.selectedEarnApps.isNotEmpty() && draft.hasProtectedTargets()
@@ -2358,7 +2369,7 @@ private fun stepIsEnabled(
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty() &&
                 draft.hasProtectedTargets() &&
                 draft.exchangeSelection > 0
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty() && draft.hasProtectedTargets()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime() && draft.hasProtectedTargets()
             EarnItRuleStore.RuleType.ScheduledBlock -> draft.hasProtectedTargets()
         }
         RuleBuilderStep.Review -> canSaveRule(ruleType, draft, requirements)
@@ -2373,7 +2384,7 @@ private fun canContinue(
     return when (step) {
         RuleBuilderStep.Earn -> when (ruleType) {
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty() && draft.hasProtectedTargets()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty() && draft.hasProtectedTargets()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime() && draft.hasProtectedTargets()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Reward -> draft.hasProtectedTargets()
@@ -2391,7 +2402,7 @@ private fun canSaveRule(
     val validSchedule = draft.activeDays.isNotEmpty() && draft.startMinute in 0..1_439 && draft.endMinute in 1..1_440
     return when (ruleType) {
         EarnItRuleStore.RuleType.EarnRewardTime -> draft.canSave
-        EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty() && draft.hasProtectedTargets() && validSchedule
+        EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime() && draft.hasProtectedTargets() && validSchedule
         EarnItRuleStore.RuleType.ScheduledBlock -> draft.hasProtectedTargets() && validSchedule
     }
 }

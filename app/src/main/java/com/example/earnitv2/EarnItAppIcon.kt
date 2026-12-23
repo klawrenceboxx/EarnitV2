@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -32,6 +34,10 @@ fun EarnItAppIcon(
     size: Dp,
     modifier: Modifier = Modifier
 ) {
+    if (packageName == TodoRequirement.ID) {
+        TodoIconTile(size = size, modifier = modifier)
+        return
+    }
     val context = LocalContext.current
     val bitmap = remember(packageName) {
         packageName?.takeIf { it.isNotBlank() }?.let { safePackage ->
@@ -52,6 +58,24 @@ fun EarnItAppIcon(
         )
     } else {
         EarnItAppInitialTile(appName = appName, size = size, modifier = modifier)
+    }
+}
+
+@Composable
+private fun TodoIconTile(size: Dp, modifier: Modifier) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_earnit_check),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(size * 0.55f)
+        )
     }
 }
 

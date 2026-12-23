@@ -102,7 +102,9 @@ object RewardLedger {
             .filter { it.key.startsWith(prefix) }
             .mapNotNull { (key, value) -> (value as? Long)?.let { key.removePrefix(prefix) to it } }
             .toMap()
-        return LedgerCounters(local.rewardIssuedSeconds, local.rewardConsumedSeconds, progress)
+        val todos = rule.requirements.filter { it.isTodos }
+            .associate { it.app.packageName to DailyTodoStore.progressSeconds(context, it) }
+        return LedgerCounters(local.rewardIssuedSeconds, local.rewardConsumedSeconds, progress + todos)
     }
 
     private fun withRemote(context: Context, rule: EarnItRuleStore.Rule, local: Snapshot): Snapshot {
@@ -246,8 +248,11 @@ object RewardLedger {
     ): Map<String, Long> {
         val prefs = currentPrefs(context, rule)
         val updates = rule.requirements.associate { requirement ->
-            val progress = activeAppUsageSecondsToday(usageStatsManager, rule, requirement.app.packageName)
-                .coerceAtLeast(0L)
+            val progress = if (requirement.isTodos) {
+                DailyTodoStore.progressSeconds(context, requirement)
+            } else {
+                activeAppUsageSecondsToday(usageStatsManager, rule, requirement.app.packageName).coerceAtLeast(0L)
+            }
             requirement.app.packageName to progress
         }
         val editor = prefs.edit()
@@ -271,8 +276,11 @@ object RewardLedger {
 
         val prefs = currentPrefs(context, rule)
         val updates = rule.requirements.associate { requirement ->
-            val progress = activeAppUsageSecondsToday(context, usageStatsManager, rule, requirement.app.packageName)
-                .coerceAtLeast(0L)
+            val progress = if (requirement.isTodos) {
+                DailyTodoStore.progressSeconds(context, requirement)
+            } else {
+                activeAppUsageSecondsToday(context, usageStatsManager, rule, requirement.app.packageName).coerceAtLeast(0L)
+            }
             requirement.app.packageName to progress
         }
         val editor = prefs.edit()
@@ -367,7 +375,13 @@ object RewardLedger {
         val remote = RemoteLedgerStore.counters(context, rule.id).progressSeconds
         return rule.requirements.associate { requirement ->
             val key = requirement.app.packageName
-            key to prefs.getLong(requirementKey(rule, key), 0L) + (remote[key] ?: 0L)
+            // To-dos are read live: no usage event follows a tick, so the saved value can be behind.
+            val local = if (requirement.isTodos) {
+                DailyTodoStore.progressSeconds(context, requirement)
+            } else {
+                prefs.getLong(requirementKey(rule, key), 0L)
+            }
+            key to local + (remote[key] ?: 0L)
         }
     }
 

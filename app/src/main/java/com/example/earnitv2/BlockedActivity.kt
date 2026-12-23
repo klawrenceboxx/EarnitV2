@@ -69,6 +69,8 @@ class BlockedActivity : ComponentActivity() {
     private var blockedReason by mutableStateOf(RuleAccessEvaluator.DenialReason.OutOfRewardTime)
     private var fallbackMessage by mutableStateOf<String?>(null)
     private var incompleteRequirements by mutableStateOf(emptyList<BlockedRequirementUiState>())
+    /** Today's to-dos when this rule asks for them. Kept on screen after they are all checked. */
+    private var todos by mutableStateOf<DailyTodoList?>(null)
     private var scheduleStatus by mutableStateOf<BlockedScheduleUiState?>(null)
     private var checkInCommitment by mutableStateOf<DailyCommitment?>(null)
     private var availableRewardTimeLabel by mutableStateOf<String?>(null)
@@ -119,7 +121,11 @@ class BlockedActivity : ComponentActivity() {
                     blockedDomain = blockedDomain,
                     earnApps = earnApps,
                     blockedReason = blockedReason,
-                    incompleteRequirements = incompleteRequirements,
+                    incompleteRequirements = incompleteRequirements.filterNot { it.isTodos },
+                    todos = todos,
+                    onSetTodoDone = { todo, done -> DailyTodoStore.setDone(this, todo.id, done); recheckAccess() },
+                    onAddTodo = { DailyTodoStore.add(this, it); recheckAccess() },
+                    onRemoveTodo = { DailyTodoStore.remove(this, it.id); recheckAccess() },
                     scheduleStatus = scheduleStatus,
                     fallbackMessage = fallbackMessage,
                     availableRewardTimeLabel = availableRewardTimeLabel,
@@ -206,7 +212,7 @@ class BlockedActivity : ComponentActivity() {
                 while (isActive) {
                     if (blockedReason in REASONS_OTHER_DEVICES_CAN_CLEAR) {
                         val synced = withContext(Dispatchers.IO) { CloudSync.syncForWaitingScreen(applicationContext) }
-                        if (synced) recheckAfterSync()
+                        if (synced) recheckAccess()
                     }
                     delay(OTHER_DEVICE_REFRESH_MILLIS)
                 }
@@ -214,10 +220,11 @@ class BlockedActivity : ComponentActivity() {
         }
     }
 
-    private fun recheckAfterSync() {
+    /** After progress from another device or a checked to-do: open up if allowed, else show the new state. */
+    private fun recheckAccess() {
         if (isFinishing) return
-        val access = currentAccess() ?: return
-        if (!access.allowed) {
+        val access = currentAccess()
+        if (access?.allowed != true) {
             updateRuleFromIntent(intent) // show the combined progress
             return
         }
@@ -260,6 +267,7 @@ class BlockedActivity : ComponentActivity() {
             rule = rule,
             progressSeconds = RewardLedger.completionProgress(this, rule)
         )
+        todos = if (rule.requirements.any { it.isTodos }) DailyTodoStore.today(this) else null
         scheduleStatus = blockedScheduleUiState(rule)
         availableRewardTimeLabel = if (rule.type == EarnItRuleStore.RuleType.EarnRewardTime) {
             EarnItUiFormatters.rewardTimeAvailability(RewardLedger.snapshot(this, rule).remainingRewardSeconds)
@@ -507,6 +515,10 @@ fun BlockedScreen(
     onViewMoreEarningApps: () -> Unit,
     onNotNow: () -> Unit,
     availableRewardTimeLabel: String? = null,
+    todos: DailyTodoList? = null,
+    onSetTodoDone: (DailyTodo, Boolean) -> Unit = { _, _ -> },
+    onAddTodo: (String) -> Unit = {},
+    onRemoveTodo: (DailyTodo) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val presentation = blockedScreenPresentation(blockedReason)
@@ -571,12 +583,23 @@ fun BlockedScreen(
                     }
                     RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> {
                         SectionLabel("Finish these first")
-                        RequirementsRemaining(
-                            requirements = incompleteRequirements,
-                            onOpenRequirementApp = onOpenRequirementApp,
-                            onViewMore = onViewMoreEarningApps,
-                            accentColor = accentColor
-                        )
+                        if (todos == null || incompleteRequirements.isNotEmpty()) {
+                            RequirementsRemaining(
+                                requirements = incompleteRequirements,
+                                onOpenRequirementApp = onOpenRequirementApp,
+                                onViewMore = onViewMoreEarningApps,
+                                accentColor = accentColor
+                            )
+                        }
+                        if (todos != null) {
+                            DailyTodosCard(
+                                list = todos,
+                                accentColor = accentColor,
+                                onSetDone = onSetTodoDone,
+                                onAdd = onAddTodo,
+                                onRemove = onRemoveTodo
+                            )
+                        }
                     }
                     RuleAccessEvaluator.DenialReason.DailyCommitmentMissing,
                     RuleAccessEvaluator.DenialReason.EveningCheckInDue,

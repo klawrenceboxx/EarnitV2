@@ -726,7 +726,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         return rules.filter { it.enabled }.flatMap { rule ->
             when (rule.type) {
                 EarnItRuleStore.RuleType.EarnRewardTime -> rule.earnAppPackages
-                EarnItRuleStore.RuleType.CompleteToUnlock -> rule.requirements.map { it.app.packageName }
+                EarnItRuleStore.RuleType.CompleteToUnlock -> rule.requirements.filterNot { it.isTodos }.map { it.app.packageName }
                 EarnItRuleStore.RuleType.ScheduledBlock -> emptyList()
             }
         }.filter { it.isNotBlank() }.toSet()
