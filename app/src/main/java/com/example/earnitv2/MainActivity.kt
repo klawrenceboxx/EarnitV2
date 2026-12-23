@@ -182,6 +182,9 @@ class MainActivity : ComponentActivity() {
     private var blockedPickerOriginalPackages by mutableStateOf<Set<String>?>(null)
     private var selectedBlockedDomains by mutableStateOf<List<String>>(emptyList())
     private var blockedPickerOriginalDomains by mutableStateOf<List<String>?>(null)
+    private var selectedAppWebsites by mutableStateOf<Map<String, String>>(emptyMap())
+    private var blockedPickerOriginalAppWebsites: Map<String, String>? = null
+    private var websitePrompt by mutableStateOf<WebsitePrompt?>(null)
     private var productiveSearch by mutableStateOf("")
     private var blockedSearch by mutableStateOf("")
     private var usageAccessGranted by mutableStateOf(false)
@@ -352,6 +355,7 @@ class MainActivity : ComponentActivity() {
                             selectedProductivePackages = selectedProductivePackages,
                             selectedBlockedPackages = selectedBlockedPackages,
                             selectedBlockedDomains = selectedBlockedDomains,
+                            selectedAppWebsites = selectedAppWebsites,
                             selectedRequirements = selectedRequirements,
                             requirementPickerOpen = requirementPickerOpen,
                             requirementSearch = requirementSearch,
@@ -567,7 +571,7 @@ class MainActivity : ComponentActivity() {
                             onEditRequirement = ::editRequirement,
                             onDeleteRequirement = ::deleteRequirement,
                             onToggleBlockedApp = ::toggleBlockedApp,
-                            onBlockedDomainsChange = { selectedBlockedDomains = it },
+                            onBlockedDomainsChange = ::changeBlockedDomains,
                             onSelectRatio = { selectedRatio = it },
                             onToggleActiveDay = ::toggleActiveDay,
                             onSelectActiveDays = { selectedActiveDays = it },
@@ -585,6 +589,9 @@ class MainActivity : ComponentActivity() {
                             onSaveRule = ::saveRule,
                             modifier = Modifier.padding(innerPadding)
                         )
+                        websitePrompt?.let { prompt ->
+                            WebsitePromptDialog(prompt = prompt, onAnswer = { include -> answerWebsitePrompt(prompt, include) })
+                        }
                         if (strictModeBlockedActionOpen) {
                             StrictModeProtectedActionDialog(
                                 message = strictModeActionMessage,
@@ -1191,6 +1198,9 @@ class MainActivity : ComponentActivity() {
         }
         selectedBlockedPackages = rule.blockedApps.map { it.packageName }.toSet()
         selectedBlockedDomains = rule.normalizedBlockedDomains
+        selectedAppWebsites = rule.appWebsites
+        blockedPickerOriginalAppWebsites = null
+        websitePrompt = null
         selectedRequirements = rule.requirements
         requirementPickerOpen = false
         requirementSearch = ""
@@ -1257,6 +1267,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectProductiveApp(packageName: String) {
+        if (packageName in selectedProductivePackages) {
+            selectedAppWebsites = selectedAppWebsites - packageName
+        } else {
+            websitePrompt = WebsitePrompt.forCountedApp(packageName, appDisplayName(packageName))
+        }
         selectedProductivePackages = if (packageName in selectedProductivePackages) {
             selectedProductivePackages - packageName
         } else {
@@ -1281,7 +1296,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun useRequirementApp() {
-        if (selectedRequirementPackage == null) return
+        val packageName = selectedRequirementPackage ?: return
+        if (packageName != requirementPickerOriginalPackage) {
+            websitePrompt = WebsitePrompt.forCountedApp(packageName, appDisplayName(packageName))
+        }
         requirementPickerOpen = false
         requirementSearch = ""
         requirementPickerOriginalPackage = null
@@ -1357,16 +1375,51 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleBlockedApp(packageName: String) {
-        selectedBlockedPackages = if (packageName in selectedBlockedPackages) {
-            selectedBlockedPackages - packageName
+        val name = appDisplayName(packageName)
+        if (packageName in selectedBlockedPackages) {
+            selectedBlockedPackages = selectedBlockedPackages - packageName
+            selectedAppWebsites = selectedAppWebsites - packageName
+            websitePrompt = WebsitePrompt.forUnblockedApp(packageName, name, selectedBlockedDomains, selectedBlockedPackages)
         } else {
-            selectedBlockedPackages + packageName
+            selectedBlockedPackages = selectedBlockedPackages + packageName
+            websitePrompt = WebsitePrompt.forBlockedApp(packageName, name, selectedBlockedDomains)
         }
     }
+
+    private fun changeBlockedDomains(domains: List<String>) {
+        selectedAppWebsites = AppWebsites.choicesAfterDomainEdit(
+            choices = selectedAppWebsites,
+            blockedPackages = selectedBlockedPackages,
+            before = selectedBlockedDomains,
+            after = domains
+        )
+        selectedBlockedDomains = domains
+    }
+
+    private fun answerWebsitePrompt(prompt: WebsitePrompt, confirmed: Boolean) {
+        websitePrompt = null
+        when (prompt.kind) {
+            WebsitePrompt.Kind.Count ->
+                selectedAppWebsites = selectedAppWebsites +
+                    (prompt.packageName to if (confirmed) prompt.website else AppWebsites.APP_ONLY)
+            WebsitePrompt.Kind.Block -> if (confirmed) {
+                changeBlockedDomains(addDomainToSelection(selectedBlockedDomains, prompt.website).domains)
+            } else {
+                selectedAppWebsites = selectedAppWebsites + (prompt.packageName to AppWebsites.APP_ONLY)
+            }
+            WebsitePrompt.Kind.StopBlocking -> if (confirmed) {
+                changeBlockedDomains(selectedBlockedDomains - prompt.website)
+            }
+        }
+    }
+
+    private fun appDisplayName(packageName: String): String =
+        launchableApps.firstOrNull { it.packageName == packageName }?.name ?: packageName
 
     private fun openBlockedPicker() {
         blockedPickerOriginalPackages = selectedBlockedPackages
         blockedPickerOriginalDomains = selectedBlockedDomains
+        blockedPickerOriginalAppWebsites = selectedAppWebsites
         blockedPickerOpen = true
         blockedSearch = ""
         refreshLaunchableApps()
@@ -1391,6 +1444,7 @@ class MainActivity : ComponentActivity() {
             applyChanges = false
         )
         selectedBlockedDomains = blockedPickerOriginalDomains ?: selectedBlockedDomains
+        selectedAppWebsites = blockedPickerOriginalAppWebsites ?: selectedAppWebsites
         blockedPickerOriginalPackages = null
         blockedPickerOriginalDomains = null
         blockedPickerOpen = false
@@ -1640,7 +1694,17 @@ class MainActivity : ComponentActivity() {
             lastActivatedAtMillis = editingRule.lastActivatedAtMillis,
             inactiveReason = editingRule.inactiveReason,
             requiresDailyCommitment = editingRule.requiresDailyCommitment,
-            name = RuleBuilderDraft.name.trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH)
+            name = RuleBuilderDraft.name.trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH),
+            appWebsites = AppWebsites.choicesForRule(
+                choices = selectedAppWebsites,
+                countedPackages = when (editingRule.type) {
+                    EarnItRuleStore.RuleType.EarnRewardTime -> productiveApps.map { it.packageName }.toSet()
+                    EarnItRuleStore.RuleType.CompleteToUnlock -> selectedRequirements.map { it.app.packageName }.toSet()
+                    EarnItRuleStore.RuleType.ScheduledBlock -> emptySet()
+                },
+                blockedPackages = blockedApps.map { it.packageName }.toSet(),
+                blockedDomains = selectedBlockedDomains
+            )
         )
         if (builderEntryContext == RuleBuilderEntryContext.Edit && isRuleProtected(editingRule)) {
             val comparison = RuleRestrictionPolicy.compare(editingRule, rule)
@@ -2028,6 +2092,7 @@ internal fun Dashboard(
     onSaveRule: () -> Unit,
     selectedBlockedDomains: List<String> = emptyList(),
     onBlockedDomainsChange: (List<String>) -> Unit = {},
+    selectedAppWebsites: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(pauseExpirations) {
@@ -2307,6 +2372,7 @@ internal fun Dashboard(
                 selectedProductivePackages = selectedProductivePackages,
                 selectedBlockedPackages = selectedBlockedPackages,
                 selectedBlockedDomains = selectedBlockedDomains,
+                selectedAppWebsites = selectedAppWebsites,
                 selectedRequirements = selectedRequirements,
                 selectedRequirementPackage = selectedRequirementPackage,
                 selectedRequirementMinutes = selectedRequirementMinutes,
@@ -2434,7 +2500,8 @@ private fun RuleEditor(
     onBuilderStepChange: (RuleBuilderStep) -> Unit,
     onSaveRule: () -> Unit,
     onCancel: () -> Unit,
-    selectedBlockedDomains: List<String> = emptyList()
+    selectedBlockedDomains: List<String> = emptyList(),
+    selectedAppWebsites: Map<String, String> = emptyMap()
 ) {
     EarnItRuleBuilder(
         rule = rule,
@@ -2443,6 +2510,7 @@ private fun RuleEditor(
         selectedProductivePackages = selectedProductivePackages,
         selectedBlockedPackages = selectedBlockedPackages,
         selectedBlockedDomains = selectedBlockedDomains,
+        selectedAppWebsites = selectedAppWebsites,
         selectedRequirements = selectedRequirements,
         selectedRequirementPackage = selectedRequirementPackage,
         selectedRequirementMinutes = selectedRequirementMinutes,

@@ -243,11 +243,14 @@ internal object SyncCollections {
  * device, and a remote device must never be able to switch a local Rule off.
  */
 internal object RuleSyncCodec {
-    const val PAYLOAD_VERSION = 1
+    /** Highest version this client reads. Version 2 added `appSites`. */
+    const val PAYLOAD_VERSION = 2
 
     fun encode(rule: EarnItRuleStore.Rule): String {
         val payload = LinkedHashMap<String, Any?>()
-        payload["v"] = PAYLOAD_VERSION
+        // Rules without `appSites` stay at version 1, so clients that haven't updated keep syncing them.
+        payload["v"] = if (rule.appWebsites.isEmpty()) 1 else 2
+        if (rule.appWebsites.isNotEmpty()) payload["appSites"] = rule.appWebsites
         payload["type"] = rule.type.name
         payload["earnApps"] = rule.earnApps.map(::appJson)
         payload["blockedApps"] = rule.blockedApps.map(::appJson)
@@ -301,6 +304,9 @@ internal object RuleSyncCodec {
             .mapNotNull { (it as? Number)?.toInt() }
             .filter { it in 1..7 }
             .toSet()
+        val appWebsites = (payload["appSites"] as? Map<*, *>).orEmpty().entries.mapNotNull { (id, site) ->
+            if (id is String && site is String) id to site else null
+        }.toMap()
         val primaryEarnApp = earnApps.firstOrNull()
         return EarnItRuleStore.Rule(
             id = ruleId,
@@ -319,7 +325,8 @@ internal object RuleSyncCodec {
             blockedDomains = blockedDomains,
             requiresDailyCommitment = payload["requiresDailyCommitment"] == true &&
                 type == EarnItRuleStore.RuleType.CompleteToUnlock,
-            name = ((payload["name"] as? String) ?: "").trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH)
+            name = ((payload["name"] as? String) ?: "").trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH),
+            appWebsites = EarnItRuleStore.normalizeAppWebsites(appWebsites)
         )
     }
 

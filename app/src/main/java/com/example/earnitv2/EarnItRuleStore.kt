@@ -68,7 +68,12 @@ object EarnItRuleStore {
         val lastActivatedAtMillis: Long = 0L,
         val inactiveReason: RuleInactiveReason = RuleInactiveReason.None,
         /** Optional name the person gave the Rule. Blank means "use the first locked app". */
-        val name: String = ""
+        val name: String = "",
+        /**
+         * Answers to "include the website too?", by package: a hostname, or [AppWebsites.APP_ONLY].
+         * No entry means nobody was asked. Blocked websites live in [blockedDomains].
+         */
+        val appWebsites: Map<String, String> = emptyMap()
     ) {
         val displayName: String = name.trim().ifBlank {
             blockedApps.firstOrNull()?.name ?: blockedDomains.firstOrNull() ?: "Rule"
@@ -105,6 +110,18 @@ object EarnItRuleStore {
 
         fun earnAppForPackage(packageName: String): RuleApp? {
             return earnApps.firstOrNull { it.packageName == packageName }
+        }
+
+        /** Apps on this Rule whose included website matches [host]; time there counts as the app. */
+        fun countedAppsForHost(host: String): Set<String> {
+            val counted = when (type) {
+                RuleType.EarnRewardTime -> earnAppPackages
+                RuleType.CompleteToUnlock -> requirements.map { it.app.packageName }.toSet()
+                RuleType.ScheduledBlock -> emptySet()
+            }
+            return counted.filter { packageName ->
+                appWebsites[packageName]?.let { DomainMatcher.matches(it, host) } == true
+            }.toSet()
         }
 
         fun isActiveNow(): Boolean {
@@ -412,6 +429,28 @@ object EarnItRuleStore {
     }
 
 
+    private fun encodeAppWebsites(websites: Map<String, String>): String {
+        return websites.toSortedMap().entries.joinToString(APP_RECORD_SEPARATOR) { (packageName, website) ->
+            packageName + APP_FIELD_SEPARATOR + website
+        }
+    }
+
+    private fun decodeAppWebsites(rawValue: String?): Map<String, String> {
+        if (rawValue.isNullOrBlank()) return emptyMap()
+        return normalizeAppWebsites(rawValue.lines().associate { line ->
+            line.substringBefore(APP_FIELD_SEPARATOR) to line.substringAfter(APP_FIELD_SEPARATOR, "")
+        })
+    }
+
+    /** Drops entries whose website is not a real hostname. "App only" answers are kept. */
+    internal fun normalizeAppWebsites(websites: Map<String, String>): Map<String, String> {
+        return websites.mapNotNull { (packageName, website) ->
+            if (packageName.isBlank()) return@mapNotNull null
+            val normalized = if (website == AppWebsites.APP_ONLY) website else DomainNormalizer.normalize(website)
+            normalized?.let { packageName to it }
+        }.toMap()
+    }
+
     private fun encodeTimeWindows(windows: List<TimeWindow>): String {
         return normalizeTimeWindows(windows).joinToString(APP_RECORD_SEPARATOR) { window ->
             "${window.startMinute}-${window.endMinute}"
@@ -511,7 +550,7 @@ object EarnItRuleStore {
 
     internal fun encodeRules(rules: List<Rule>): String {
         return rules.joinToString(RULE_RECORD_SEPARATOR) { rule ->
-            listOf(
+            listOfNotNull(
                 rule.id,
                 rule.productivePackage,
                 rule.productiveName,
@@ -529,7 +568,9 @@ object EarnItRuleStore {
                 rule.lastActivatedAtMillis.toString(),
                 rule.inactiveReason.name,
                 rule.requiresDailyCommitment.toString(),
-                rule.name.trim()
+                rule.name.trim(),
+                // Left out when empty so Rules saved before this field keep the same Strict Mode fingerprint.
+                encodeAppWebsites(rule.appWebsites).takeIf { it.isNotEmpty() }
             ).joinToString(RULE_FIELD_SEPARATOR) { encodeField(it) }
         }
     }
@@ -586,7 +627,8 @@ object EarnItRuleStore {
                     requiresDailyCommitment = requiresDailyCommitment && type == RuleType.CompleteToUnlock,
                     lastActivatedAtMillis = lastActivatedAtMillis,
                     inactiveReason = inactiveReason,
-                    name = name
+                    name = name,
+                    appWebsites = decodeAppWebsites(fields.getOrNull(18))
                 )
             }
             .distinctBy { it.id }

@@ -40,11 +40,19 @@ object DomainNormalizer {
 }
 
 object DomainMatcher {
+    /** Sites that moved to a new address. Either name on a Rule covers both. Keep in step with rules.js. */
+    private val renamedSites = listOf(
+        setOf("notion.so", "notion.com"),
+        setOf("threads.net", "threads.com"),
+        setOf("twitter.com", "x.com")
+    )
+
     fun matches(blockedDomain: String, currentHost: String): Boolean {
         val blocked = DomainNormalizer.normalize(blockedDomain) ?: return false
         val current = normalizeObservedHost(currentHost) ?: return false
         WebsiteCategory.fromToken(blocked)?.let { return it.matches(current) }
-        return current == blocked || current.endsWith(".$blocked")
+        val names = renamedSites.firstOrNull { blocked in it } ?: setOf(blocked)
+        return names.any { current == it || current.endsWith(".$it") }
     }
 
     fun normalizeObservedHost(value: String?): String? {
