@@ -541,6 +541,7 @@ class MainActivity : ComponentActivity() {
                             onEditRule = ::startEditingRule,
                             onToggleRuleEnabled = ::toggleRuleEnabled,
                             onToggleDailyCommitment = ::toggleDailyCommitment,
+                            onTodosChanged = ::refreshDashboardState,
                             onPauseRuleFor = ::pauseRuleFor,
                             onResumeRule = ::resumeRule,
                             onPauseTimerTick = ::refreshDashboardState,
@@ -568,6 +569,7 @@ class MainActivity : ComponentActivity() {
                             onSelectRequirementApp = ::selectRequirementApp,
                             onSelectRequirementMinutes = { selectedRequirementMinutes = it },
                             onSaveRequirement = ::saveRequirement,
+                            onAddTodos = ::addTodoRequirement,
                             onEditRequirement = ::editRequirement,
                             onDeleteRequirement = ::deleteRequirement,
                             onToggleBlockedApp = ::toggleBlockedApp,
@@ -1336,6 +1338,11 @@ class MainActivity : ComponentActivity() {
         requirementSearch = ""
     }
 
+    private fun addTodoRequirement() {
+        if (selectedRequirements.any { it.isTodos }) return
+        selectedRequirements = selectedRequirements + TodoRequirement.create()
+    }
+
     private fun editRequirement(index: Int) {
         val requirement = selectedRequirements.getOrNull(index) ?: return
         editingRequirementIndex = index
@@ -2048,6 +2055,7 @@ internal fun Dashboard(
     onEditRule: (EarnItRuleStore.Rule) -> Unit,
     onToggleRuleEnabled: (EarnItRuleStore.Rule) -> Unit,
     onToggleDailyCommitment: (EarnItRuleStore.Rule, Boolean) -> Unit,
+    onTodosChanged: () -> Unit,
     onPauseRuleFor: (EarnItRuleStore.Rule, Long, String?) -> Unit,
     onResumeRule: (EarnItRuleStore.Rule) -> Unit,
     onPauseTimerTick: () -> Unit,
@@ -2072,6 +2080,7 @@ internal fun Dashboard(
     onSelectRequirementApp: (String) -> Unit,
     onSelectRequirementMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit,
     onToggleBlockedApp: (String) -> Unit,
@@ -2265,6 +2274,7 @@ internal fun Dashboard(
                 onPauseRuleFor = onPauseRuleFor,
                 onResumeRule = onResumeRule,
                 onToggleDailyCommitment = onToggleDailyCommitment,
+                onTodosChanged = onTodosChanged,
                 isProtectedByStrictMode = StrictModePolicy.isRuleProtected(
                     strictModeState = globalStrictModeConfiguration?.toLegacyStrictModeState()
                         ?: StrictModeState(),
@@ -2392,6 +2402,7 @@ internal fun Dashboard(
                 onCloseRequirementPicker = onCloseRequirementPicker,
                 onSelectRequirementMinutes = onSelectRequirementMinutes,
                 onSaveRequirement = onSaveRequirement,
+                onAddTodos = onAddTodos,
                 onEditRequirement = onEditRequirement,
                 onDeleteRequirement = onDeleteRequirement,
                 onSelectRatio = onSelectRatio,
@@ -2482,6 +2493,7 @@ private fun RuleEditor(
     onCloseRequirementPicker: () -> Unit,
     onSelectRequirementMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit,
     onSelectRatio: (Int) -> Unit,
@@ -2532,6 +2544,7 @@ private fun RuleEditor(
         onCloseRequirementPicker = onCloseRequirementPicker,
         onSelectRequirementMinutes = onSelectRequirementMinutes,
         onSaveRequirement = onSaveRequirement,
+        onAddTodos = onAddTodos,
         onEditRequirement = onEditRequirement,
         onDeleteRequirement = onDeleteRequirement,
         onSelectRatio = onSelectRatio,
@@ -2853,6 +2866,7 @@ fun DashboardPreview() {
             onEditRule = {},
             onToggleRuleEnabled = {},
             onToggleDailyCommitment = { _, _ -> },
+            onTodosChanged = {},
             onPauseRuleFor = { _, _, _ -> },
             onResumeRule = {},
             onPauseTimerTick = {},
@@ -2877,6 +2891,7 @@ fun DashboardPreview() {
             onSelectRequirementApp = {},
             onSelectRequirementMinutes = {},
             onSaveRequirement = {},
+            onAddTodos = {},
             onEditRequirement = {},
             onDeleteRequirement = {},
             onToggleBlockedApp = {},

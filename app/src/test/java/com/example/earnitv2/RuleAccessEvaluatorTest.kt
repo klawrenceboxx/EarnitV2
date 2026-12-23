@@ -266,6 +266,31 @@ class RuleAccessEvaluatorTest {
         )
     }
 
+    @Test
+    fun missedPlanLocksAFinishedRuleUntilItIsMade() {
+        val rule = completeRule()
+        val done = mapOf("duo" to 600L, "kindle" to 1_800L)
+        fun reason(missing: Boolean, checkIn: Boolean = false, target: EarnItRuleStore.Rule = rule) =
+            RuleAccessEvaluator.evaluateRule(
+                target, day = 1, minuteOfDay = 600,
+                state = RuleAccessEvaluator.RuleRuntimeState(
+                    requirementProgressSeconds = done,
+                    hasDailyCommitment = true,
+                    eveningCheckInDue = checkIn,
+                    planTomorrowMissing = missing
+                )
+            )?.reason
+
+        assertEquals(RuleAccessEvaluator.DenialReason.PlanTomorrowMissing, reason(missing = true))
+        assertNull(reason(missing = false))
+        // The evening goes check-in first, then the plan.
+        assertEquals(
+            RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+            reason(missing = true, checkIn = true, target = rule.copy(requiresDailyCommitment = true))
+        )
+        assertNull(reason(missing = true, target = rule.copy(enabled = false)))
+    }
+
     private fun completeRule(
         id: String = "complete",
         startMinute: Int = 8 * 60,

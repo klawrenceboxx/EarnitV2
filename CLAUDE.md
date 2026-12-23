@@ -183,6 +183,32 @@ All paths relative to `app/src/main/java/com/kaleel/earnitv2/` unless noted.
 | `CloudSyncWorker.kt` | WorkManager scheduling and app entry points | `CloudSync`, `CloudSyncWorker` |
 | `CloudSyncScreen.kt` | Settings → Cloud Sync sign-in and status UI | `CloudSyncScreen` |
 
+**Plan My Tomorrow** (opt-in, off by default)
+
+| File | Role | Key classes/functions |
+|---|---|---|
+| `PlanTomorrow.kt` | Pure rules (deadline, which day is due, required half hours, reminders) and the store | `PlanTomorrow`, `PlanTomorrowStore`, `PlanTomorrowSettings`, `PlanMissedAction` |
+| `PlanLockAllowedApps.kt` | Apps that "Block everything" never covers (phone, messages, clock, maps, home, settings, keyboards) | `PlanLockAllowedApps` |
+| `PlanTomorrowActivity.kt` | Full lock screen, planner and saved screen | `PlanTomorrowActivity` |
+| `PlanTomorrowScreens.kt` | Planner, lock and settings composables | `PlannerScreen`, `PlanLockScreen`, `PlanTomorrowSettingsScreen` |
+| `PlanTomorrowReminder.kt` | Heads-up, deadline and nudge alarm (request code 102, notification 4202) | `PlanTomorrowReminder`, `PlanTomorrowReceiver` |
+
+The service blocks by the window really in front (`planLockRunnable`), not by event package. An overdue plan never asks for
+more half hours than its day has left, settings can't change while it locks, and a settings change after a deadline only
+counts from the next one (`armedAtMillis`). Plans stay on the device and are separate from Benjamin Franklin time blocks.
+
+**To-dos** (an optional requirement on Complete to Unlock rules)
+
+| File | Role | Key classes/functions |
+|---|---|---|
+| `DailyTodos.kt` | The requirement (`TodoRequirement`, id `todo:daily`), pure list rules (up to 3 a day, unfinished carry over) and the store | `TodoRequirement`, `DailyTodos`, `DailyTodoStore` |
+| `DailyTodosCard.kt` | The checklist on the lock screen and in the rule | `DailyTodosCard` |
+
+To-dos are stored as an ordinary `RuleRequirement` whose id is not a package, so filter `isTodos` anywhere requirements
+are treated as apps. Progress is read live from `DailyTodoStore`: 0, or `requiredSeconds` once today's list is finished,
+and it stays finished for the day. A rule always needs real app time next to them (`includesAppTime()`). Progress syncs
+through the shared ledger; the texts stay on the device.
+
 **Browser blocking**
 
 | File | Role |
@@ -233,6 +259,8 @@ enum class RuleType { EarnRewardTime, CompleteToUnlock, ScheduledBlock }
 | `earnit_setup` | Onboarding: `onboarding_seen`, `onboarding_step`, `onboarding_replay_active` |
 | `feedback_identity` | `installation_id` UUID (shared by PostHog and feedback diagnostics) |
 | `feedback_crash_marker` | Pending crash diagnostics from previous session (consumed once on next launch) |
+| `plan_tomorrow` | Plan My Tomorrow settings, saved plans (`plan_<date>`), drafts (`draft_<date>`), activity list, Rules opted out |
+| `daily_todos` | Today's to-dos and whether they were finished |
 | `earnit_cloud_sync` | Cloud Sync session tokens, per-Rule sync journal, device id. Excluded from Android backup |
 | `earnit_remote_ledger` | Other devices' earned/spent seconds and requirement progress for today (`RemoteLedgerStore`), added into `RewardLedger.snapshot`/`completionProgress` |
 

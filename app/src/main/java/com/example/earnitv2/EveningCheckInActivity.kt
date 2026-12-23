@@ -57,6 +57,7 @@ class EveningCheckInActivity : ComponentActivity() {
                         blockedAppName = null,
                         onAnswer = { completed, reflection ->
                             BenjaminFranklinStore.review(this, current.date, completed, reflection)
+                            PlanTomorrowActivity.openAfterCheckIn(this)
                             finish()
                         },
                         onNotNow = ::finish

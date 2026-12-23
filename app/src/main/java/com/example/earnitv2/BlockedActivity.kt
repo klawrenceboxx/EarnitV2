@@ -69,6 +69,8 @@ class BlockedActivity : ComponentActivity() {
     private var blockedReason by mutableStateOf(RuleAccessEvaluator.DenialReason.OutOfRewardTime)
     private var fallbackMessage by mutableStateOf<String?>(null)
     private var incompleteRequirements by mutableStateOf(emptyList<BlockedRequirementUiState>())
+    /** Today's to-dos when this rule asks for them. Kept on screen after they are all checked. */
+    private var todos by mutableStateOf<DailyTodoList?>(null)
     private var scheduleStatus by mutableStateOf<BlockedScheduleUiState?>(null)
     private var checkInCommitment by mutableStateOf<DailyCommitment?>(null)
     private var availableRewardTimeLabel by mutableStateOf<String?>(null)
@@ -103,8 +105,14 @@ class BlockedActivity : ComponentActivity() {
                         blockedPackage = blockedPackage,
                         onAnswer = { completed, reflection ->
                             BenjaminFranklinStore.review(this, checkIn.date, completed, reflection)
-                            continueAfterCheckIn()
+                            if (PlanTomorrowActivity.openAfterCheckIn(this)) finish() else continueAfterCheckIn()
                         },
+                        onNotNow = ::returnHome
+                    )
+                } else if (blockedReason == RuleAccessEvaluator.DenialReason.PlanTomorrowMissing) {
+                    PlanLockScreen(
+                        state = PlanLockUiState.from(this, blockedAppName),
+                        onPlan = { startActivity(PlanTomorrowActivity.planIntent(this)) },
                         onNotNow = ::returnHome
                     )
                 } else BlockedScreen(
@@ -113,7 +121,11 @@ class BlockedActivity : ComponentActivity() {
                     blockedDomain = blockedDomain,
                     earnApps = earnApps,
                     blockedReason = blockedReason,
-                    incompleteRequirements = incompleteRequirements,
+                    incompleteRequirements = incompleteRequirements.filterNot { it.isTodos },
+                    todos = todos,
+                    onSetTodoDone = { todo, done -> DailyTodoStore.setDone(this, todo.id, done); recheckAccess() },
+                    onAddTodo = { DailyTodoStore.add(this, it); recheckAccess() },
+                    onRemoveTodo = { DailyTodoStore.remove(this, it.id); recheckAccess() },
                     scheduleStatus = scheduleStatus,
                     fallbackMessage = fallbackMessage,
                     availableRewardTimeLabel = availableRewardTimeLabel,
@@ -137,6 +149,12 @@ class BlockedActivity : ComponentActivity() {
         updateRuleFromIntent(intent)
         if (blockedReason == RuleAccessEvaluator.DenialReason.EveningCheckInDue && checkInCommitment == null) {
             continueAfterCheckIn() // answered from the notification, or the day ended
+            return
+        }
+        if (blockedReason == RuleAccessEvaluator.DenialReason.PlanTomorrowMissing &&
+            PlanTomorrowStore.lockingPlan(this) == null
+        ) {
+            continueAfterCheckIn() // the plan is done
             return
         }
         if (blockedDomain != null && currentAccess()?.allowed == true) returnToChrome()
@@ -169,7 +187,8 @@ class BlockedActivity : ComponentActivity() {
                 RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                 RewardLedger.completionProgress(this, rule),
                 BenjaminFranklinStore.today(this) != null,
-                BenjaminFranklinStore.checkInDue(this) != null
+                BenjaminFranklinStore.checkInDue(this) != null,
+                PlanTomorrowStore.locksRule(this, rule, blockedPackage.takeIf { blockedDomain == null })
             )
         }
         val domain = blockedDomain
@@ -193,7 +212,7 @@ class BlockedActivity : ComponentActivity() {
                 while (isActive) {
                     if (blockedReason in REASONS_OTHER_DEVICES_CAN_CLEAR) {
                         val synced = withContext(Dispatchers.IO) { CloudSync.syncForWaitingScreen(applicationContext) }
-                        if (synced) recheckAfterSync()
+                        if (synced) recheckAccess()
                     }
                     delay(OTHER_DEVICE_REFRESH_MILLIS)
                 }
@@ -201,10 +220,11 @@ class BlockedActivity : ComponentActivity() {
         }
     }
 
-    private fun recheckAfterSync() {
+    /** After progress from another device or a checked to-do: open up if allowed, else show the new state. */
+    private fun recheckAccess() {
         if (isFinishing) return
-        val access = currentAccess() ?: return
-        if (!access.allowed) {
+        val access = currentAccess()
+        if (access?.allowed != true) {
             updateRuleFromIntent(intent) // show the combined progress
             return
         }
@@ -247,6 +267,7 @@ class BlockedActivity : ComponentActivity() {
             rule = rule,
             progressSeconds = RewardLedger.completionProgress(this, rule)
         )
+        todos = if (rule.requirements.any { it.isTodos }) DailyTodoStore.today(this) else null
         scheduleStatus = blockedScheduleUiState(rule)
         availableRewardTimeLabel = if (rule.type == EarnItRuleStore.RuleType.EarnRewardTime) {
             EarnItUiFormatters.rewardTimeAvailability(RewardLedger.snapshot(this, rule).remainingRewardSeconds)
@@ -366,6 +387,11 @@ fun blockedScreenPresentation(reason: RuleAccessEvaluator.DenialReason): Blocked
         RuleAccessEvaluator.DenialReason.EveningCheckInDue -> BlockedScreenPresentation(
             ruleType = EarnItRuleStore.RuleType.CompleteToUnlock,
             title = "Evening check-in",
+            sectionTitle = null
+        )
+        RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> BlockedScreenPresentation(
+            ruleType = EarnItRuleStore.RuleType.CompleteToUnlock,
+            title = "Plan your day first",
             sectionTitle = null
         )
         RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> BlockedScreenPresentation(
@@ -489,6 +515,10 @@ fun BlockedScreen(
     onViewMoreEarningApps: () -> Unit,
     onNotNow: () -> Unit,
     availableRewardTimeLabel: String? = null,
+    todos: DailyTodoList? = null,
+    onSetTodoDone: (DailyTodo, Boolean) -> Unit = { _, _ -> },
+    onAddTodo: (String) -> Unit = {},
+    onRemoveTodo: (DailyTodo) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val presentation = blockedScreenPresentation(blockedReason)
@@ -553,15 +583,27 @@ fun BlockedScreen(
                     }
                     RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> {
                         SectionLabel("Finish these first")
-                        RequirementsRemaining(
-                            requirements = incompleteRequirements,
-                            onOpenRequirementApp = onOpenRequirementApp,
-                            onViewMore = onViewMoreEarningApps,
-                            accentColor = accentColor
-                        )
+                        if (todos == null || incompleteRequirements.isNotEmpty()) {
+                            RequirementsRemaining(
+                                requirements = incompleteRequirements,
+                                onOpenRequirementApp = onOpenRequirementApp,
+                                onViewMore = onViewMoreEarningApps,
+                                accentColor = accentColor
+                            )
+                        }
+                        if (todos != null) {
+                            DailyTodosCard(
+                                list = todos,
+                                accentColor = accentColor,
+                                onSetDone = onSetTodoDone,
+                                onAdd = onAddTodo,
+                                onRemove = onRemoveTodo
+                            )
+                        }
                     }
                     RuleAccessEvaluator.DenialReason.DailyCommitmentMissing,
-                    RuleAccessEvaluator.DenialReason.EveningCheckInDue -> Unit
+                    RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+                    RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> Unit
                     RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> {
                         if (scheduleStatus != null) {
                             BlockedScheduleStatusCard(scheduleStatus, accentColor)
@@ -587,6 +629,7 @@ internal fun lockedReasonLine(reason: RuleAccessEvaluator.DenialReason): String 
     RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "Finish today's requirements and it unlocks for the rest of the day."
     RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment first."
     RuleAccessEvaluator.DenialReason.EveningCheckInDue -> "Answer tonight's check-in first."
+    RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> "Finish your plan and it opens again."
     RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> "Your schedule has it locked right now."
 }
 
@@ -715,6 +758,7 @@ fun blockedDescription(reason: RuleAccessEvaluator.DenialReason, blockedAppName:
         RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "$blockedAppName unlocks after this Rule's requirements are complete."
         RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment before this app can unlock."
         RuleAccessEvaluator.DenialReason.EveningCheckInDue -> "Say whether you did today's commitment before $blockedAppName can open."
+        RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> "$blockedAppName opens again once your day is planned."
         RuleAccessEvaluator.DenialReason.OutOfRewardTime -> "$blockedAppName uses Reward Time from this Rule."
     }
 }

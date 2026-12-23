@@ -178,6 +178,7 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
     private fun answerCheckIn(context: Context, intent: Intent, completed: Boolean) {
         val date = checkInDate(intent) ?: return
         BenjaminFranklinStore.review(context, date, completed, reflection = null)
+        PlanTomorrowReminder.prompt(context) // the second evening step
     }
 
     private fun openAppIntent(context: Context, requestCode: Int): PendingIntent =

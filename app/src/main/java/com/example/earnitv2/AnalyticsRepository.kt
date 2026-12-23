@@ -63,7 +63,7 @@ class AnalyticsRepository(private val context: Context) {
     private fun classificationSnapshot(rules: List<EarnItRuleStore.Rule>): Map<String, AnalyticsClassification> {
         val reward = rules.flatMap { it.blockedApps }.map { it.packageName }.toSet()
         val earn = rules.flatMap { it.earnApps }.map { it.packageName }.toSet() +
-            rules.flatMap { it.requirements }.map { it.app.packageName }
+            rules.flatMap { it.requirements }.filterNot { it.isTodos }.map { it.app.packageName }
         return (reward.associateWith { AnalyticsClassification.Reward } + earn.associateWith { AnalyticsClassification.Earn })
     }
 

@@ -8,9 +8,13 @@ data class CompleteRequirementUiState(
 ) {
     val complete: Boolean = progressSeconds?.let { it >= requiredSeconds } ?: false
     val isComplete: Boolean = complete
-    val progressLabel: String = progressSeconds?.let { progress ->
-        "${formatRequirementProgressMinutes(progress)} / ${formatRequirementWholeMinutes(requiredSeconds)}"
-    } ?: "${formatRequirementWholeMinutes(requiredSeconds)} required"
+    val isTodos: Boolean = packageName == TodoRequirement.ID
+    val progressLabel: String = when {
+        isTodos -> if (complete) "All checked off" else "Not all checked off yet"
+        progressSeconds != null ->
+            "${formatRequirementProgressMinutes(progressSeconds)} / ${formatRequirementWholeMinutes(requiredSeconds)}"
+        else -> "${formatRequirementWholeMinutes(requiredSeconds)} required"
+    }
     val progressFraction: Float = when {
         requiredSeconds <= 0L -> if (complete) 1f else 0f
         else -> ((progressSeconds ?: 0L).toFloat() / requiredSeconds.toFloat()).coerceIn(0f, 1f)

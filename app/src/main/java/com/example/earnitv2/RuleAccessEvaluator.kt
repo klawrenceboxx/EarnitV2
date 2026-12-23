@@ -5,6 +5,7 @@ object RuleAccessEvaluator {
         ScheduledBlockActive,
         DailyCommitmentMissing,
         EveningCheckInDue,
+        PlanTomorrowMissing,
         CompleteToUnlockIncomplete,
         OutOfRewardTime
     }
@@ -13,7 +14,8 @@ object RuleAccessEvaluator {
         val remainingRewardSeconds: Long = 0L,
         val requirementProgressSeconds: Map<String, Long> = emptyMap(),
         val hasDailyCommitment: Boolean = false,
-        val eveningCheckInDue: Boolean = false
+        val eveningCheckInDue: Boolean = false,
+        val planTomorrowMissing: Boolean = false
     )
 
     data class RuleDenial(
@@ -92,6 +94,8 @@ object RuleAccessEvaluator {
                     RuleDenial(rule, DenialReason.DailyCommitmentMissing)
                 } else if (active && rule.requiresDailyCommitment && state.eveningCheckInDue) {
                     RuleDenial(rule, DenialReason.EveningCheckInDue)
+                } else if (active && state.planTomorrowMissing) {
+                    RuleDenial(rule, DenialReason.PlanTomorrowMissing)
                 } else if (active && !requirementsComplete(rule, state.requirementProgressSeconds)) {
                     RuleDenial(rule, DenialReason.CompleteToUnlockIncomplete)
                 } else {
@@ -122,8 +126,9 @@ object RuleAccessEvaluator {
             DenialReason.ScheduledBlockActive -> 0
             DenialReason.DailyCommitmentMissing -> 1
             DenialReason.EveningCheckInDue -> 2
-            DenialReason.CompleteToUnlockIncomplete -> 3
-            DenialReason.OutOfRewardTime -> 4
+            DenialReason.PlanTomorrowMissing -> 3
+            DenialReason.CompleteToUnlockIncomplete -> 4
+            DenialReason.OutOfRewardTime -> 5
         }
     }
 }

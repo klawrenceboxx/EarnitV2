@@ -494,7 +494,7 @@ private fun RequirementsRows(
                     packageName = requirement.packageName,
                     name = requirement.name.withoutStrayWarningIndicator(),
                     supportingText = requirement.progressLabel,
-                    showAction = true
+                    showAction = !requirement.isTodos
                 ),
                 onOpenApp = onOpenEarnApp
             )

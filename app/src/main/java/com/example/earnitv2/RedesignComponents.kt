@@ -340,7 +340,7 @@ internal fun MinuteStepper(
 }
 
 @Composable
-private fun StepperCircle(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun StepperCircle(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(48.dp)
