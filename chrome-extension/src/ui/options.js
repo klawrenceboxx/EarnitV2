@@ -2,7 +2,7 @@
 //   #today · #rule/<id> · #new · #new/<type> · #edit/<id> · #settings · #pause/<id>
 import {
   send, h, ICON, favicon, typeIcon, typeClass, statusChip, ruleStatus, ruleSentence, ruleTitle, scheduleLabel,
-  formatBalance, formatLong, formatMinute, totalReward, focusToday, requirementTotals, pageHeader, updateSyncStatus, timeOfDay, RuleType, RULE_TYPE_META,
+  formatBalance, formatLong, formatMinute, totalReward, focusToday, requirementTotals, requirementLeft, isTodos, pageHeader, updateSyncStatus, timeOfDay, RuleType, RULE_TYPE_META,
 } from "./common.js";
 import { ALLOWED_RATIOS, normalizeDomain, effectiveBlockedDomains, effectiveEarnDomains } from "../core/rules.js";
 import { PAUSE_LENGTHS, PAUSE_REASONS, PAUSE_WAIT_CHOICES, PAUSES_PER_DAY_CHOICES } from "../core/pauses.js";
@@ -150,7 +150,7 @@ function renderDetail() {
         return h("div", { style: "margin-top:14px" },
           h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain || r.name),
             done ? h("span", { class: "small", style: "color:var(--earn);font-weight:600;display:inline-flex;gap:4px;align-items:center" }, h("span", { html: ICON.check(16), style: "display:inline-flex" }), "Done")
-                 : h("span", { class: "small muted num" }, `${Math.floor(got / 60)} / ${Math.round(r.requiredSeconds / 60)} min`),
+                 : h("span", { class: "small muted num" }, requirementLeft(r, got)),
             r.domain && !done ? openLink(r.domain) : ""),
           h("div", { class: `bar ${done ? "c-earn" : "c-complete"}`, style: "margin-top:8px;height:8px" }, h("span", { style: `width:${Math.round((got / r.requiredSeconds) * 100)}%` })));
       }));
@@ -364,8 +364,8 @@ function siteList(field, presets, placeholder, phoneApps) {
 function requirementList() {
   return h("div", { class: "group" },
     draft.requirements.map((r, i) => h("div", { class: "gr site-row" }, favicon(r.domain), h("span", { class: "grow" }, r.domain || r.name),
-      h("input", { type: "number", class: "req-mins", min: "1", max: "600", "aria-label": `Minutes on ${r.domain || r.name}`, value: String(Math.round(r.requiredSeconds / 60)), oninput: (e) => (r.requiredSeconds = Math.max(1, Number(e.target.value) || 0) * 60) }),
-      h("span", { class: "muted small" }, "min"),
+      isTodos(r) ? h("span", { class: "muted small" }, "Checked off on your phone") : h("input", { type: "number", class: "req-mins", min: "1", max: "600", "aria-label": `Minutes on ${r.domain || r.name}`, value: String(Math.round(r.requiredSeconds / 60)), oninput: (e) => (r.requiredSeconds = Math.max(1, Number(e.target.value) || 0) * 60) }),
+      isTodos(r) ? "" : h("span", { class: "muted small" }, "min"),
       removeBtn(r.domain || r.name, () => { draft.requirements.splice(i, 1); renderEditor(); }))),
     addRow(null, EARN_PRESETS, "Add a site, like read.amazon.com", (d) => {
       if (!draft.requirements.some((r) => r.domain === d)) draft.requirements.push({ domain: d, requiredSeconds: 15 * 60 });

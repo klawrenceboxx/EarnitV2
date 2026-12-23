@@ -1,4 +1,4 @@
-import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals } from "./common.js";
+import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals, requirementLeft, isTodos } from "./common.js";
 import { searchUrl, profileUrl, VIDEOS_IN_A_ROW } from "../core/research.js";
 
 const params = new URLSearchParams(location.search);
@@ -101,9 +101,9 @@ async function render() {
           const got = Math.min(r.requiredSeconds, snapshot.requirementProgressSeconds[r.id] || 0);
           const done = got >= r.requiredSeconds;
           return h("div", { style: "display:flex;flex-direction:column;gap:8px" },
-            h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain ? r.domain : `${r.name} (phone app)`),
+            h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain || (isTodos(r) ? r.name : `${r.name} (phone app)`)),
               done ? h("span", { class: "small", style: "color:var(--earn);font-weight:600;display:inline-flex;align-items:center;gap:4px" }, h("span", { html: ICON.check(16), style: "display:inline-flex" }), "Done")
-                   : h("span", { class: "small muted num" }, `${Math.floor(got / 60)} / ${Math.round(r.requiredSeconds / 60)} min`),
+                   : h("span", { class: "small muted num" }, requirementLeft(r, got)),
               r.domain && !done ? h("a", { class: "btn secondary small", href: `https://${r.domain}` }, "Open") : ""),
             h("div", { class: `bar ${done ? "c-earn" : "c-complete"}`, style: "height:8px" }, h("span", { style: `width:${Math.round((got / r.requiredSeconds) * 100)}%` })));
         })));

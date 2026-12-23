@@ -88,6 +88,10 @@ export function normalizeDomainList(list) {
 /** Synced rule entries whose id starts with this are websites; anything else is a phone app id. */
 export const WEB_ID_PREFIX = "web:";
 
+/** The phone's "check off my to-dos" requirement. Only the phone can finish it; it isn't time. */
+export const TODOS_ID = "todo:daily";
+export const isTodos = (requirement) => requirement.id === TODOS_ID;
+
 /**
  * Web equivalents of common Android apps, so a rule made on the phone ("block Instagram",
  * "earn with Duolingo") also works in Chrome without re-entering anything.
