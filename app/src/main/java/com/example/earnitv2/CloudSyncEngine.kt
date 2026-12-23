@@ -166,16 +166,23 @@ internal class CloudSyncEngine(
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
     fun sync(): CloudSyncReport {
-        val report = synchronized(LOCK) { runSync() }
+        val report = synchronized(LOCK) {
+            // A 401 from a data call usually means the access token went stale (the phone slept,
+            // or its clock drifted) while the refresh token is still good. Refresh and retry once
+            // before signing out; only a refresh the server rejects signs out.
+            val first = runSync(forceRefresh = false)
+            if (first !== STALE_ACCESS_TOKEN) first
+            else runSync(forceRefresh = true).let { if (it === STALE_ACCESS_TOKEN) expired() else it }
+        }
         store.recordOutcome(report, nowMillis())
         return report
     }
 
-    private fun runSync(): CloudSyncReport {
+    private fun runSync(forceRefresh: Boolean): CloudSyncReport {
         if (!backend.isConfigured) return CloudSyncReport(CloudSyncOutcome.NotConfigured)
         var session = store.session() ?: return CloudSyncReport(CloudSyncOutcome.SignedOut)
 
-        if (session.accessToken.isBlank() || session.expiresAtMillis - nowMillis() < TOKEN_REFRESH_MARGIN_MILLIS) {
+        if (forceRefresh || session.accessToken.isBlank() || session.expiresAtMillis - nowMillis() < TOKEN_REFRESH_MARGIN_MILLIS) {
             when (val refreshed = backend.refresh(session, nowMillis())) {
                 is CloudResult.Ok -> {
                     session = refreshed.value
@@ -189,7 +196,7 @@ internal class CloudSyncEngine(
 
         val remote = when (val fetched = backend.fetch(session, SyncCollections.RULES)) {
             is CloudResult.Ok -> fetched.value
-            CloudResult.Unauthorized -> return expired()
+            CloudResult.Unauthorized -> return STALE_ACCESS_TOKEN
             is CloudResult.Retryable -> return CloudSyncReport(CloudSyncOutcome.Offline, message = fetched.message)
             is CloudResult.Rejected -> return CloudSyncReport(CloudSyncOutcome.Failed, message = fetched.message)
         }
@@ -222,7 +229,7 @@ internal class CloudSyncEngine(
         if (plan.pushes.isNotEmpty()) {
             when (val pushed = backend.push(session, plan.pushes)) {
                 is CloudResult.Ok -> Unit
-                CloudResult.Unauthorized -> return expired()
+                CloudResult.Unauthorized -> return STALE_ACCESS_TOKEN
                 is CloudResult.Retryable -> return CloudSyncReport(CloudSyncOutcome.Offline, message = pushed.message)
                 is CloudResult.Rejected -> return CloudSyncReport(CloudSyncOutcome.Failed, message = pushed.message)
             }
@@ -237,7 +244,7 @@ internal class CloudSyncEngine(
         // Earned time: push this device's counters, pull everyone else's.
         when (val ledger = syncLedger(session)) {
             is CloudResult.Ok -> Unit
-            CloudResult.Unauthorized -> return expired()
+            CloudResult.Unauthorized -> return STALE_ACCESS_TOKEN
             is CloudResult.Retryable -> return CloudSyncReport(CloudSyncOutcome.Offline, message = ledger.message)
             is CloudResult.Rejected -> return CloudSyncReport(CloudSyncOutcome.Failed, message = ledger.message)
         }
@@ -314,6 +321,8 @@ internal class CloudSyncEngine(
 
     private companion object {
         val LOCK = Any()
+        /** Marker: a data call was refused with this access token. Never stored or returned. */
+        val STALE_ACCESS_TOKEN = CloudSyncReport(CloudSyncOutcome.SessionExpired, message = "stale access token")
         const val TOKEN_REFRESH_MARGIN_MILLIS = 60_000L
     }
 }
