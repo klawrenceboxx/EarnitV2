@@ -19,6 +19,8 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_MORNING_REMINDER -> showMorningReminder(context)
             ACTION_EVENING_REMINDER -> showEveningReminder(context)
+            ACTION_CHECK_IN_DONE -> answerCheckIn(context, intent, completed = true)
+            ACTION_CHECK_IN_MISSED -> answerCheckIn(context, intent, completed = false)
             ACTION_SNOOZE_MORNING -> BenjaminFranklinNotificationScheduler.snoozeMorning(context)
             ACTION_TIME_BLOCK_DUE -> showTimeBlockIntervention(context, intent)
             ACTION_START_TIME_BLOCK -> startTimeBlock(context, intent)
@@ -117,6 +119,9 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
     }
 
     private fun showMorningReminder(context: Context) {
+        // Reschedule first: returning early on days with a commitment used to end the reminder for good.
+        val preferences = BenjaminFranklinStore.getReminderPreferences(context)
+        if (preferences.morningEnabled) BenjaminFranklinNotificationScheduler.scheduleMorning(context, preferences)
         if (BenjaminFranklinStore.today(context) != null) return
         val openIntent = openAppIntent(context, requestCode = 0)
         val snoozeIntent = PendingIntent.getBroadcast(
@@ -132,32 +137,47 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
             contentIntent = openIntent,
             action = Pair("Snooze 1h", snoozeIntent)
         )
-        // Reschedule for tomorrow
-        BenjaminFranklinNotificationScheduler.scheduleMorning(
-            context, BenjaminFranklinStore.getReminderPreferences(context)
-        )
     }
 
     private fun showEveningReminder(context: Context) {
-        val today = BenjaminFranklinStore.today(context)
-        if (today != null && today.completionStatus != CompletionStatus.Pending) return
-        val title = if (today != null) "Review your commitment" else "How did your day go?"
-        val body = if (today != null) {
-            "\"${today.commitment}\" — mark it complete or missed."
-        } else {
-            "Open EarnIt to reflect before the day ends."
+        val preferences = BenjaminFranklinStore.getReminderPreferences(context)
+        if (preferences.eveningEnabled) {
+            BenjaminFranklinNotificationScheduler.scheduleEvening(context, preferences) // tomorrow
         }
-        notify(
-            context,
-            id = EVENING_NOTIFICATION_ID,
-            title = title,
-            body = body,
-            contentIntent = openAppIntent(context, requestCode = 2)
+        val commitment = BenjaminFranklinStore.checkInDue(context) ?: return
+        val openIntent = PendingIntent.getActivity(
+            context, 2,
+            EveningCheckInActivity.intent(context, commitment.date),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        // Reschedule for tomorrow
-        BenjaminFranklinNotificationScheduler.scheduleEvening(
-            context, BenjaminFranklinStore.getReminderPreferences(context)
+        val body = "\"${commitment.commitment}\""
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Did you do what you said you would?")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openIntent)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .addAction(0, "Yes, I did it", checkInAnswerIntent(context, commitment.date, completed = true))
+            .addAction(0, "Not today", checkInAnswerIntent(context, commitment.date, completed = false))
+            .build()
+        context.getSystemService(NotificationManager::class.java).notify(EVENING_NOTIFICATION_ID, notification)
+    }
+
+    private fun checkInAnswerIntent(context: Context, date: LocalDate, completed: Boolean): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, if (completed) 4 else 5,
+            Intent(context, BenjaminFranklinReceiver::class.java).apply {
+                action = if (completed) ACTION_CHECK_IN_DONE else ACTION_CHECK_IN_MISSED
+                putExtra(EXTRA_CHECK_IN_DATE, date.toString())
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+    private fun answerCheckIn(context: Context, intent: Intent, completed: Boolean) {
+        val date = checkInDate(intent) ?: return
+        BenjaminFranklinStore.review(context, date, completed, reflection = null)
     }
 
     private fun openAppIntent(context: Context, requestCode: Int): PendingIntent =
@@ -262,6 +282,9 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
         const val ACCOUNTABILITY_CHANNEL_ID = "bf_accountability"
         const val ACTION_MORNING_REMINDER = "com.kaleel.earnitv2.BF_MORNING_REMINDER"
         const val ACTION_EVENING_REMINDER = "com.kaleel.earnitv2.BF_EVENING_REMINDER"
+        const val ACTION_CHECK_IN_DONE = "com.kaleel.earnitv2.BF_CHECK_IN_DONE"
+        const val ACTION_CHECK_IN_MISSED = "com.kaleel.earnitv2.BF_CHECK_IN_MISSED"
+        const val EXTRA_CHECK_IN_DATE = "com.kaleel.earnitv2.extra.BF_CHECK_IN_DATE"
         const val ACTION_SNOOZE_MORNING = "com.kaleel.earnitv2.BF_SNOOZE_MORNING"
         const val ACTION_TIME_BLOCK_DUE = "com.kaleel.earnitv2.BF_TIME_BLOCK_DUE"
         const val ACTION_START_TIME_BLOCK = "com.kaleel.earnitv2.BF_START_TIME_BLOCK"
@@ -275,6 +298,13 @@ class BenjaminFranklinReceiver : BroadcastReceiver() {
         private const val TIME_BLOCK_END_NOTIFICATION_BASE = 6_000
         private const val TIME_BLOCK_ACTION_REQUEST_CODE = 300
         private const val TIME_BLOCK_ACTIVITY_REQUEST_CODE = 301
+
+        fun checkInDate(intent: Intent): LocalDate? = intent.getStringExtra(EXTRA_CHECK_IN_DATE)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+        fun cancelEveningNotification(context: Context) {
+            context.getSystemService(NotificationManager::class.java).cancel(EVENING_NOTIFICATION_ID)
+        }
 
         fun timeBlockNotificationId(blockId: String): Int =
             (TIME_BLOCK_NOTIFICATION_BASE * 31) xor blockId.hashCode()

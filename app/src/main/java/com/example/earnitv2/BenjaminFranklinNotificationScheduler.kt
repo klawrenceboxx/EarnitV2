@@ -25,7 +25,15 @@ object BenjaminFranklinNotificationScheduler {
     }
 
     fun scheduleEvening(context: Context, prefs: BfReminderPreferences) {
-        schedule(context, BenjaminFranklinReceiver.ACTION_EVENING_REMINDER, 101, prefs.eveningHour, prefs.eveningMinute)
+        // Rules lock at this time, so the question should arrive on time even when the phone is idle.
+        val manager = alarmManager(context)
+        val triggerMillis = nextTriggerMillis(prefs.eveningHour, prefs.eveningMinute)
+        val pendingIntent = pendingIntent(context, BenjaminFranklinReceiver.ACTION_EVENING_REMINDER, 101)
+        if (canSchedulePreciseInterventions(context)) {
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+        } else {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+        }
     }
 
     fun snoozeMorning(context: Context) {

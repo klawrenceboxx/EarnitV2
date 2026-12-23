@@ -304,7 +304,8 @@ class EarnItAccessibilityService : AccessibilityService() {
                 RuleAccessEvaluator.RuleRuntimeState(
                     remainingRewardSeconds = RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                     requirementProgressSeconds = RewardLedger.completionProgress(this, rule),
-                    hasDailyCommitment = BenjaminFranklinStore.today(this) != null
+                    hasDailyCommitment = BenjaminFranklinStore.today(this) != null,
+                    eveningCheckInDue = BenjaminFranklinStore.checkInDue(this) != null
                 )
             }
         )
@@ -324,7 +325,8 @@ class EarnItAccessibilityService : AccessibilityService() {
                 RuleAccessEvaluator.RuleRuntimeState(
                     remainingRewardSeconds = RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                     requirementProgressSeconds = RewardLedger.completionProgress(this, rule),
-                    hasDailyCommitment = BenjaminFranklinStore.today(this) != null
+                    hasDailyCommitment = BenjaminFranklinStore.today(this) != null,
+                    eveningCheckInDue = BenjaminFranklinStore.checkInDue(this) != null
                 )
             }
         )
