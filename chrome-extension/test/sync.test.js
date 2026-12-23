@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RuleType, makeRule, applyActivity, currentEntry, snapshot, todayKey, remoteFor, evaluateHost, runtimeStateFor, effectiveBlockedDomains } from "../src/core/rules.js";
-import { ruleToPayload, payloadToRule, payloadText, planRules, othersByRule, localLedgerRows, canonicalText } from "../src/core/sync.js";
+import { RuleType, makeRule, applyActivity, currentEntry, snapshot, todayKey, remoteFor, evaluateHost, runtimeStateFor, effectiveBlockedDomains, effectiveEarnDomains, domainMatches } from "../src/core/rules.js";
+import { ruleToPayload, payloadToRule, payloadText, planRules, othersByRule, localLedgerRows, canonicalText, canonicalize } from "../src/core/sync.js";
 import { SupabaseBackend, SyncError } from "../src/sync/supabase.js";
 
 const MON_10AM = new Date(2026, 11, 7, 10, 0, 0);
@@ -143,7 +143,7 @@ test("merge: newer remote wins, local edit is pushed, delete tombstones, Strict 
 });
 
 test("a newer payload version is ignored, not overwritten", () => {
-  assert.equal(payloadToRule("r", { ...ANDROID_PAYLOAD, v: 2 }), null);
+  assert.equal(payloadToRule("r", { ...ANDROID_PAYLOAD, v: 3 }), null);
 });
 
 test("supabase backend maps HTTP failures to sync errors", async () => {
@@ -154,4 +154,33 @@ test("supabase backend maps HTTP failures to sync errors", async () => {
   const s = await backend(200, '{"access_token":"x","refresh_token":"y","expires_in":3600,"user":{"id":"u","email":"a@b.co"}}').verifyCode("a@b.co", "123456", 0);
   assert.deepEqual(s, { userId: "u", email: "a@b.co", accessToken: "x", refreshToken: "y", expiresAt: 3_600_000 });
   await assert.rejects(new SupabaseBackend("", "").fetchRules({}), (e) => e.kind === "rejected");
+});
+
+test("app website answers from the phone override Chrome's defaults and round-trip", () => {
+  const payload = {
+    v: 2, type: "EarnRewardTime",
+    earnApps: [{ id: "com.whoop.android", name: "WHOOP" }, { id: "com.duolingo", name: "Duolingo" }],
+    blockedApps: [{ id: "com.instagram.android", name: "Instagram" }, { id: "com.reddit.frontpage", name: "Reddit" }],
+    blockedDomains: [], ratio: 2, activeDays: [1], windows: [{ start: 0, end: 1440 }], requirements: [], requiresDailyCommitment: false,
+    appSites: { "com.whoop.android": "whoop.com", "com.duolingo": "", "com.instagram.android": "" },
+  };
+  const rule = payloadToRule("r1", payload);
+  assert.deepEqual(effectiveEarnDomains(rule), ["whoop.com"]);
+  assert.deepEqual(effectiveBlockedDomains(rule), ["reddit.com"]); // never asked, so the default holds
+  assert.deepEqual(ruleToPayload(makeRule(structuredClone(rule))), canonicalize(payload));
+});
+
+test("a requirement's website follows the answer, and rules without answers stay version 1", () => {
+  const req = (appSites) => makeRule({ type: RuleType.CompleteToUnlock, blockedDomains: ["x.com"], appSites, requirements: [{ id: "notion.id", name: "Notion", requiredSeconds: 60 }] });
+  assert.equal(req({ "notion.id": "" }).requirements[0].domain, null);
+  assert.equal(req({ "notion.id": "notion.com" }).requirements[0].domain, "notion.com");
+  assert.equal(req(undefined).requirements[0].domain, "notion.com");
+  assert.equal(ruleToPayload(req(undefined)).v, 1);
+  assert.equal("appSites" in ruleToPayload(req(undefined)), false);
+});
+
+test("renamed sites match under either address", () => {
+  assert.ok(domainMatches("notion.so", "app.notion.com"));
+  assert.ok(domainMatches("threads.com", "www.threads.net"));
+  assert.ok(!domainMatches("notion.so", "notnotion.com"));
 });

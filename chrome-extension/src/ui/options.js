@@ -14,7 +14,7 @@ const view = $("view");
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const BLOCK_PRESETS = ["youtube.com", "instagram.com", "tiktok.com", "x.com", "reddit.com", "netflix.com", "facebook.com"];
-const EARN_PRESETS = ["docs.google.com", "notion.so", "duolingo.com", "github.com", "khanacademy.org", "leetcode.com"];
+const EARN_PRESETS = ["docs.google.com", "notion.com", "duolingo.com", "github.com", "khanacademy.org", "leetcode.com"];
 const TYPE_COPY = {
   EarnRewardTime: { blurb: "Time on good sites earns time on the sites you lock.", example: "e.g. 10 min on Duolingo earns 5 min of YouTube" },
   CompleteToUnlock: { blurb: "Finish your minutes first, then the sites open for the day.", example: "e.g. read 30 min before Reddit opens" },
@@ -274,7 +274,7 @@ function renderEditor() {
   if (draft.type === RuleType.EarnRewardTime) {
     parts.push(
       h("p", { class: "section-label" }, "Time on these sites earns time"),
-      siteList("earnDomains", EARN_PRESETS, "Add a site, like notion.so", draft.phoneApps?.earn),
+      siteList("earnDomains", EARN_PRESETS, "Add a site, like notion.com", draft.phoneApps?.earn),
       h("p", { class: "section-label" }, "Spend it on"),
       siteList("blockedDomains", BLOCK_PRESETS, "Add a site to lock", draft.phoneApps?.blocked),
       h("p", { class: "section-label" }, "Every 10 min earns"),
