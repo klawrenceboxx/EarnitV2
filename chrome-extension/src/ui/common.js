@@ -238,11 +238,23 @@ export function pageHeader(active) {
     h("a", { class: "sync-status", id: "sync-status", href: "options.html#settings", hidden: true }));
 }
 
+/** A sync problem worth showing loudly, or null. Sign-outs used to be silent, which hid a broken sync for days. */
+export function syncNotice(sync, now = Date.now()) {
+  if (!sync?.configured) return null;
+  if (!sync.email && sync.lastOutcome === "SessionExpired") return { title: "Sync is signed out", text: "Sign in again so your phone and this browser keep sharing rules and time." };
+  if (sync.email && sync.lastOutcome && sync.lastOutcome !== "Synced" && (!sync.lastSyncAt || now - sync.lastSyncAt > 60 * 60 * 1000)) {
+    const since = sync.lastSyncAt ? ` since ${new Date(sync.lastSyncAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
+    return { title: `Not synced${since}`, text: sync.lastMessage || "Open Settings and press Sync now." };
+  }
+  return null;
+}
+
 /** Top-bar line that says whether this browser is synced with the phone. Hidden when signed out. */
 export function updateSyncStatus(sync) {
   const el = document.getElementById("sync-status");
   if (!el) return;
-  if (!sync?.email) { el.hidden = true; return; }
+  const notice = syncNotice(sync);
+  if (!sync?.email && !notice) { el.hidden = true; return; }
   const ok = sync.lastOutcome === "Synced" && Date.now() - sync.lastSyncAt < 30 * 60 * 1000;
   el.hidden = false;
   el.classList.toggle("stale", !ok);

@@ -12,6 +12,7 @@
     .rrow .t { display: block; font-size: 14px; font-weight: 600; }
     .rrow .s { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .card { padding: 16px 18px; }
+    section:empty { display: none; }
   </style>
 </head>
 <body>
@@ -21,6 +22,7 @@
       <strong class="grow" style="font-size:17px">EarnIt</strong>
       <button class="icon-btn" id="settings" aria-label="Settings" title="Settings"></button>
     </header>
+    <section id="sync-notice"></section>
     <section id="balance"></section>
     <section id="site"></section>
     <section id="rules"></section>

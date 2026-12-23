@@ -135,3 +135,7 @@ dialog { background: var(--surface-raised); color: var(--text); border: 1px soli
 dialog::backdrop { background: rgba(10, 6, 5, .75); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.sync-notice { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-color: var(--schedule); color: var(--text); text-decoration: none; }
+.sync-notice strong { display: block; font-size: 14px; }
+.sync-notice .sn-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--schedule); flex: none; }

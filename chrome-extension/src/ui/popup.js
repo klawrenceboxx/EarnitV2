@@ -1,4 +1,4 @@
-import { send, h, logo, ICON, favicon, typeIcon, formatBalance, formatLong, ruleTitle, ruleStatus, popupLine, totalReward, blockedLabel, requirementTotals, RuleType } from "./common.js";
+import { send, h, logo, ICON, favicon, typeIcon, formatBalance, formatLong, ruleTitle, ruleStatus, popupLine, syncNotice, totalReward, blockedLabel, requirementTotals, RuleType } from "./common.js";
 import { domainMatches, effectiveEarnDomains } from "../core/rules.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +27,14 @@ async function render() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const state = await send("getState");
   if (!state) return;
+
+  // Sync problem banner: never let a sign-out go unnoticed.
+  const notice = syncNotice(state.sync);
+  $("sync-notice").replaceChildren(...(notice ? [
+    h("a", { class: "card sync-notice", href: "#", onclick: (e) => { e.preventDefault(); openPage("settings"); } },
+      h("span", { class: "sn-dot" }),
+      h("span", { class: "grow" }, h("strong", {}, notice.title), h("span", { class: "small muted", style: "display:block;margin-top:2px" }, notice.text)),
+      h("span", { class: "btn small" }, notice.title.includes("signed out") ? "Sign in" : "Fix"))] : []));
 
   // Reward Time card
   const balance = totalReward(state.rules);
