@@ -3,6 +3,7 @@ package com.kaleel.earnitv2
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,8 +35,32 @@ class EveningCheckInTest {
     }
 
     @Test
-    fun doesNotAskAboutACommitmentMadeAfterTheCheckInTime() {
-        assertFalse(due(now = day.atTime(21, 5), createdAt = day.atTime(21, 0)))
+    fun goalSetAfterCheckInTimeIsAskedAboutOnceItsTimeHasPassed() {
+        val createdAt = day.atTime(21, 38)
+        assertFalse(due(now = day.atTime(21, 47), createdAt = createdAt))
+        assertFalse(due(now = day.atTime(22, 37), createdAt = createdAt))
+        assertTrue(due(now = day.atTime(22, 38), createdAt = createdAt))
+    }
+
+    @Test
+    fun lateGoalIsStillAskedAboutBeforeMidnight() {
+        assertTrue(due(now = day.atTime(23, 45), createdAt = day.atTime(23, 10)))
+        assertFalse(due(now = day.atTime(23, 59), createdAt = day.atTime(23, 50)))
+    }
+
+    @Test
+    fun alarmComesBackTonightForALateGoalAndOtherwiseAtTheNextCheckInTime() {
+        val late = commitment(createdAt = day.atTime(21, 38))
+        fun next(today: DailyCommitment?, now: LocalDateTime) = nextEveningCheckIn(today, preferences, now, zone)
+
+        assertEquals(day.atTime(22, 38), next(late, day.atTime(21, 38)))
+        assertEquals(day.plusDays(1).atTime(20, 0), next(late, day.atTime(22, 38)))
+        assertEquals(
+            day.plusDays(1).atTime(20, 0),
+            next(late.copy(completionStatus = CompletionStatus.Completed), day.atTime(22, 0))
+        )
+        assertEquals(day.atTime(20, 0), next(commitment(createdAt = day.atTime(8, 0)), day.atTime(8, 0)))
+        assertEquals(day.atTime(20, 0), next(null, day.atTime(12, 0)))
     }
 
     @Test
@@ -49,16 +74,21 @@ class EveningCheckInTest {
         status: CompletionStatus = CompletionStatus.Pending,
         preferences: BfReminderPreferences = this.preferences
     ): Boolean = isEveningCheckInDue(
-        commitment = DailyCommitment(
-            date = day,
-            commitment = "Finish the landing page",
-            estimatedMinutes = 60,
-            importance = null,
-            completionStatus = status,
-            createdAtMillis = createdAt.atZone(zone).toInstant().toEpochMilli()
-        ),
+        commitment = commitment(createdAt, status),
         preferences = preferences,
         now = now,
         zoneId = zone
+    )
+
+    private fun commitment(
+        createdAt: LocalDateTime,
+        status: CompletionStatus = CompletionStatus.Pending
+    ) = DailyCommitment(
+        date = day,
+        commitment = "Finish the landing page",
+        estimatedMinutes = 60,
+        importance = null,
+        completionStatus = status,
+        createdAtMillis = createdAt.atZone(zone).toInstant().toEpochMilli()
     )
 }

@@ -300,7 +300,7 @@ If Supabase keys are missing, feedback upload is a no-op. If PostHog keys are mi
 - Serialization: `requiresDailyCommitment` field (field 16) persists correctly, only valid on `CompleteToUnlock` rules
 - Toggle UI: `EarnItRuleDetail.kt` has a `Switch` for `requiresDailyCommitment` on `CompleteToUnlock` rules
 - End-of-day review: `CommitmentReviewDialog` in `BenjaminFranklinScreen.kt` — calls `reviewToday()`. Surfaced via "Review today's commitment" button in `CompleteToUnlockDetailCard`
-- Evening check-in (on by default, 20:00, adjustable in the Benjamin Franklin screen): once due, `checkInDue()` feeds `eveningCheckInDue` into `RuleRuntimeState`, and Rules with `requiresDailyCommitment` deny with `EveningCheckInDue` until it is answered. Yes and no both unlock. Also asked by notification (`EveningCheckInActivity`)
+- Evening check-in (on by default, 20:00, adjustable in the Benjamin Franklin screen): a goal set after that time is asked about once its estimated minutes pass. Once due, `checkInDue()` feeds `eveningCheckInDue` into `RuleRuntimeState`, and Rules with `requiresDailyCommitment` deny with `EveningCheckInDue` until it is answered. Yes and no both unlock. Also asked by notification (`EveningCheckInActivity`)
 - History/streak screen: `BenjaminFranklinHistoryScreen` in `BenjaminFranklinScreen.kt` — shows streak count + last 60 days
 - Notifications: morning commitment prompt + evening review reminder via `BenjaminFranklinNotificationScheduler` + `BenjaminFranklinReceiver`
 

@@ -25,14 +25,16 @@ object BenjaminFranklinNotificationScheduler {
     }
 
     fun scheduleEvening(context: Context, prefs: BfReminderPreferences) {
-        // Rules lock at this time, so the question should arrive on time even when the phone is idle.
+        // Rules lock at this time, so the question should arrive close to it.
         val manager = alarmManager(context)
-        val triggerMillis = nextTriggerMillis(prefs.eveningHour, prefs.eveningMinute)
+        val triggerMillis = nextEveningCheckIn(BenjaminFranklinStore.today(context), prefs, LocalDateTime.now())
+            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pendingIntent = pendingIntent(context, BenjaminFranklinReceiver.ACTION_EVENING_REMINDER, 101)
         if (canSchedulePreciseInterventions(context)) {
             manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
         } else {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+            // setAndAllowWhileIdle can be up to an hour late; this is the shortest window Android allows.
+            manager.setWindow(AlarmManager.RTC_WAKEUP, triggerMillis, EVENING_WINDOW_MILLIS, pendingIntent)
         }
     }
 
@@ -160,6 +162,7 @@ object BenjaminFranklinNotificationScheduler {
     private fun alarmManager(context: Context): AlarmManager =
         context.getSystemService(AlarmManager::class.java)
 
+    private const val EVENING_WINDOW_MILLIS = 10 * 60_000L
     private const val TIME_BLOCK_REQUEST_CODE = 200
     private const val TIME_BLOCK_END_REQUEST_CODE = 201
 }

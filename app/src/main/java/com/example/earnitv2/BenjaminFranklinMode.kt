@@ -1,6 +1,7 @@
 package com.kaleel.earnitv2
 
 import android.content.Context
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -77,8 +78,23 @@ data class BlockTemplate(
 )
 
 /**
- * A commitment made after the check-in time is not asked about that evening: it was only just set.
+ * When to ask about this commitment: at the check-in time, or, for one made after it, once its
+ * estimated time has passed (by 23:45 at the latest, so it is still asked that night).
+ * Null when it was made too late in the day to ask about.
  */
+internal fun eveningCheckInAt(
+    commitment: DailyCommitment,
+    preferences: BfReminderPreferences,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): LocalDateTime? {
+    val checkIn = commitment.date.atTime(preferences.eveningHour, preferences.eveningMinute)
+    val created = Instant.ofEpochMilli(commitment.createdAtMillis).atZone(zoneId).toLocalDateTime()
+    if (created.isBefore(checkIn)) return checkIn
+    val latest = commitment.date.atTime(23, 45)
+    if (!created.isBefore(latest)) return null
+    return minOf(created.plusMinutes(commitment.estimatedMinutes.toLong()), latest)
+}
+
 internal fun isEveningCheckInDue(
     commitment: DailyCommitment,
     preferences: BfReminderPreferences,
@@ -87,9 +103,22 @@ internal fun isEveningCheckInDue(
 ): Boolean {
     if (!preferences.eveningEnabled || commitment.completionStatus != CompletionStatus.Pending) return false
     if (commitment.date != now.toLocalDate()) return false
-    val checkIn = commitment.date.atTime(preferences.eveningHour, preferences.eveningMinute)
-    val checkInMillis = checkIn.atZone(zoneId).toInstant().toEpochMilli()
-    return !now.isBefore(checkIn) && commitment.createdAtMillis < checkInMillis
+    val askAt = eveningCheckInAt(commitment, preferences, zoneId) ?: return false
+    return !now.isBefore(askAt)
+}
+
+/** The next evening alarm: later tonight if there is still something to ask about, else the next check-in time. */
+internal fun nextEveningCheckIn(
+    today: DailyCommitment?,
+    preferences: BfReminderPreferences,
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): LocalDateTime {
+    val tonight = today?.takeIf { it.completionStatus == CompletionStatus.Pending }
+        ?.let { eveningCheckInAt(it, preferences, zoneId) }
+    if (tonight != null && tonight.isAfter(now)) return tonight
+    val checkIn = now.toLocalDate().atTime(preferences.eveningHour, preferences.eveningMinute)
+    return if (checkIn.isAfter(now)) checkIn else checkIn.plusDays(1)
 }
 
 object BenjaminFranklinStore {
