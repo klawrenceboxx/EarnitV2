@@ -59,7 +59,9 @@ internal fun PlanDayScreen(
     onShow: (LocalDate) -> Unit,
     onMark: (Int, String?) -> Unit,
     onRestWentToPlan: (PlanReview) -> Unit,
-    onPlanTomorrow: () -> Unit,
+    /** The day the planner would open on from an empty today. */
+    planningDay: LocalDate,
+    onOpenPlanner: () -> Unit,
     onClose: () -> Unit
 ) {
     /** Null means Clear. */
@@ -112,7 +114,7 @@ internal fun PlanDayScreen(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    if (date == today) PrimaryPillButton(text = "Open the planner", onClick = onPlanTomorrow)
+                    if (date == today) PrimaryPillButton(text = if (planningDay == today) "Plan today" else "Plan ${planDayName(planningDay)}", onClick = onOpenPlanner)
                 }
                 return@Column
             }
@@ -234,7 +236,7 @@ private fun PlanDayScreenPreview() {
             today = day,
             review = PlanReviews.build(day, day.atTime(12, 10), plan, (14..19).associateWith { plan.getValue(it) }, mapOf(21 to "Instagram")),
             activities = PlanTomorrow.DEFAULT_ACTIVITIES,
-            onShow = {}, onMark = { _, _ -> }, onRestWentToPlan = {}, onPlanTomorrow = {}, onClose = {}
+            onShow = {}, onMark = { _, _ -> }, onRestWentToPlan = {}, planningDay = day, onOpenPlanner = {}, onClose = {}
         )
     }
 }

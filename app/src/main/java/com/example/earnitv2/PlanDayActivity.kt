@@ -46,7 +46,8 @@ class PlanDayActivity : ComponentActivity() {
                     onShow = ::show,
                     onMark = { slot, activity -> save(PlanTomorrow.toggle(marked, slot, activity)) },
                     onRestWentToPlan = { save(PlanReviews.restWentToPlan(it, marked)) },
-                    onPlanTomorrow = { startActivity(PlanTomorrowActivity.planIntent(this)) },
+                    planningDay = PlanTomorrow.planningDay(PlanTomorrowStore.overdue(this, now), now, wantsToday = true),
+                    onOpenPlanner = { startActivity(PlanTomorrowActivity.todayIntent(this)) },
                     onClose = ::finish
                 )
             }

@@ -156,4 +156,43 @@ class PlanTomorrowTest {
         ).forEach { assertTrue(it, it in PlanLockAllowedApps.ALWAYS) }
         listOf("com.instagram.android", "com.android.chrome").forEach { assertFalse(it, it in PlanLockAllowedApps.ALWAYS) }
     }
+
+    @Test
+    fun todayCanBePlannedJustAfterMidnight() {
+        val now = wednesday.atTime(0, 3)
+        assertEquals(wednesday, PlanTomorrow.planningDay(null, now, wantsToday = true))
+        assertEquals(thursday, PlanTomorrow.planningDay(null, now))
+        assertEquals(PlanTomorrow.SLOTS.toList(), PlanTomorrow.openSlots(wednesday, now))
+        assertEquals(1, PlanTomorrow.halfHoursToSave(settings(), wednesday, null, now))
+        assertEquals(12, PlanTomorrow.halfHoursToSave(settings(), thursday, null, now))
+    }
+
+    @Test
+    fun onlyTheRestOfTodayCanBeFilled() {
+        assertEquals(29, PlanTomorrow.openSlots(wednesday, wednesday.atTime(14, 59)).first())
+        assertEquals(30, PlanTomorrow.openSlots(wednesday, wednesday.atTime(15, 0)).first())
+        // nothing is left after 10 PM, so the planner goes to tomorrow
+        assertFalse(PlanTomorrow.canPlanToday(null, wednesday.atTime(22, 0)))
+        assertEquals(thursday, PlanTomorrow.planningDay(null, wednesday.atTime(22, 0), wantsToday = true))
+        val copied = PlanTomorrow.copyOnto(mapOf(14 to "Meals", 40 to "Rest"), mapOf(14 to "Gym", 30 to "Gym"), (30 until 44).toList())
+        assertEquals(mapOf(14 to "Meals", 30 to "Gym"), copied)
+    }
+
+    @Test
+    fun planningTodayDoesNotCountAsPlanningTomorrow() {
+        val onlyToday = { date: LocalDate -> date == wednesday }
+        val overdue = PlanTomorrow.overdue(settings(), wednesday.atTime(21, 30), onlyToday, utc)
+        assertEquals(thursday, overdue?.target)
+        assertEquals(wednesday.atTime(21, 0), PlanTomorrow.nextReminder(settings(), wednesday.atTime(12, 0), onlyToday))
+        // and a missed plan can't be dodged by choosing the other day
+        assertEquals(thursday, PlanTomorrow.planningDay(overdue, wednesday.atTime(21, 30), wantsToday = true))
+    }
+
+    @Test
+    fun aMissedPlanForTodayKeepsItsMinimum() {
+        val now = thursday.atTime(8, 0)
+        val overdue = PlanTomorrow.overdue(settings(), now, nothingPlanned, utc)
+        assertFalse(PlanTomorrow.canPlanToday(overdue, now))
+        assertEquals(12, PlanTomorrow.halfHoursToSave(settings(), thursday, overdue, now))
+    }
 }

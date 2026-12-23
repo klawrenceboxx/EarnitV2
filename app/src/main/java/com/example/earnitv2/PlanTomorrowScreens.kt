@@ -186,7 +186,12 @@ internal fun PlannerScreen(
     plan: DayPlan,
     activities: List<String>,
     requiredHalfHours: Int,
-    dueLabel: String,
+    openSlots: List<Int>,
+    /** Null when nothing waits on this plan. */
+    dueLabel: String?,
+    /** Null when only one day can be planned right now. */
+    planToday: Boolean?,
+    onPlanTodayChange: (Boolean) -> Unit,
     dayBefore: DayPlan,
     onPlanChange: (DayPlan) -> Unit,
     onActivitiesChange: (List<String>) -> Unit,
@@ -210,13 +215,28 @@ internal fun PlannerScreen(
                     leftLabel = "Close",
                     onLeft = onClose,
                     rightText = if (dayBefore.isNotEmpty()) "Copy ${planDayName(target.minusDays(1))}" else null,
-                    onRight = if (dayBefore.isNotEmpty()) ({ onPlanChange(dayBefore) }) else null
+                    onRight = if (dayBefore.isNotEmpty()) ({ onPlanChange(PlanTomorrow.copyOnto(plan, dayBefore, openSlots)) }) else null
                 )
                 Text("Plan $day", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-                PlanProgress(plan.size, requiredHalfHours, trailing = "Due $dueLabel")
+                if (planToday != null) {
+                    SegmentedChoice(
+                        options = listOf(true, false),
+                        selected = planToday,
+                        label = { if (it) "Today" else "Tomorrow" },
+                        onSelect = onPlanTodayChange
+                    )
+                }
+                if (dueLabel != null) {
+                    PlanProgress(plan.size, requiredHalfHours, trailing = "Due $dueLabel")
+                } else {
+                    Text(
+                        if (plan.isEmpty()) "Fill as much of the day as you like." else "${PlanTomorrow.hoursLabel(plan.size)} planned",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
             }
             LazyColumn(modifier = Modifier.weight(1f).padding(horizontal = 20.dp)) {
-                items(PlanTomorrow.SLOTS.toList(), key = { it }) { slot ->
+                items(openSlots, key = { it }) { slot ->
                     HalfHourRow(slot, plan, activities) { onPlanChange(PlanTomorrow.toggle(plan, slot, picked)) }
                 }
             }
@@ -264,6 +284,7 @@ internal fun PlannerScreen(
                     }
                     PrimaryPillButton(
                         text = if (missing == 0) "Save plan"
+                        else if (dueLabel == null) "Fill a half hour to save"
                         else "${PlanTomorrow.hoursLabel(missing).replace(" hour", " more hour")} to go",
                         onClick = onSave,
                         enabled = missing == 0
@@ -389,6 +410,8 @@ internal fun PlanSavedScreen(
     target: LocalDate,
     plan: DayPlan,
     openedAgain: Boolean,
+    /** What is left to plan after this, if anything. */
+    stillDue: String?,
     onDone: () -> Unit,
     onEdit: () -> Unit
 ) {
@@ -401,7 +424,7 @@ internal fun PlanSavedScreen(
             Text("${planDayName(target)} is planned", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
             val start = plan.keys.minOrNull()?.let { "Your plan starts at ${planningTimeLabel(it * PlanTomorrow.HALF_HOUR)}." }.orEmpty()
             Text(
-                if (openedAgain) "Everything it locked is open again. $start" else start,
+                listOfNotNull("Everything it locked is open again.".takeIf { openedAgain }, start.ifEmpty { null }, stillDue).joinToString(" "),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -585,7 +608,8 @@ private val previewPlan: DayPlan = mapOf(15 to "Meals", 16 to "Deep work", 17 to
 @Composable
 private fun PlannerScreenPreview() {
     EarnitV2Theme(darkTheme = true, dynamicColor = false) {
-        PlannerScreen(LocalDate.of(2026, 12, 24), previewPlan, PlanTomorrow.DEFAULT_ACTIVITIES, 12, "9:30 PM", previewPlan, {}, {}, {}, {})
+        PlannerScreen(LocalDate.of(2026, 12, 24), previewPlan, PlanTomorrow.DEFAULT_ACTIVITIES, 12,
+            PlanTomorrow.SLOTS.toList(), "9:30 PM", false, {}, previewPlan, {}, {}, {}, {})
     }
 }
 

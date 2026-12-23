@@ -76,13 +76,32 @@ object PlanTomorrow {
 
     /** Never asks for more half hours than the day has left, so a late plan can always be finished. */
     fun requiredHalfHours(settings: PlanTomorrowSettings, target: LocalDate, now: LocalDateTime): Int {
-        val left = SLOTS.count { target.atMinute((it + 1) * HALF_HOUR).isAfter(now) }
-        return minOf(settings.minimumHalfHours, left)
+        return minOf(settings.minimumHalfHours, openSlots(target, now).size)
     }
 
-    /** The day the planner opens on: the overdue one if there is one, otherwise tomorrow. */
-    fun planningDay(overdue: OverduePlan?, now: LocalDateTime): LocalDate =
-        overdue?.target ?: now.toLocalDate().plusDays(1)
+    /** The half hours of [target] that aren't over yet. Only these can be filled. */
+    fun openSlots(target: LocalDate, now: LocalDateTime): List<Int> =
+        SLOTS.filter { target.atMinute((it + 1) * HALF_HOUR).isAfter(now) }
+
+    /** Today can be planned while it has half hours left, unless a missed plan has to be made first. */
+    fun canPlanToday(overdue: OverduePlan?, now: LocalDateTime): Boolean =
+        overdue == null && openSlots(now.toLocalDate(), now).isNotEmpty()
+
+    /** The day the planner opens on: the overdue one if there is one, otherwise tomorrow, or today when asked for. */
+    fun planningDay(overdue: OverduePlan?, now: LocalDateTime, wantsToday: Boolean = false): LocalDate = when {
+        overdue != null -> overdue.target
+        wantsToday && canPlanToday(overdue, now) -> now.toLocalDate()
+        else -> now.toLocalDate().plusDays(1)
+    }
+
+    /** Half hours needed to save. Planning today by choice has no minimum: nothing waits on it. */
+    fun halfHoursToSave(settings: PlanTomorrowSettings, target: LocalDate, overdue: OverduePlan?, now: LocalDateTime): Int =
+        if (overdue?.target != target && target == now.toLocalDate()) 1
+        else requiredHalfHours(settings, target, now).coerceAtLeast(1)
+
+    /** [from] on the half hours still open, and what [plan] already had on the ones that are over. */
+    fun copyOnto(plan: DayPlan, from: DayPlan, open: Collection<Int>): DayPlan =
+        plan.filterKeys { it !in open } + from.filterKeys { it in open }
 
     /**
      * The next moment to say something: half an hour before the deadline, at the deadline, and with
@@ -227,18 +246,20 @@ object PlanTomorrowStore {
 
     fun isPlanned(context: Context, date: LocalDate): Boolean = prefs(context).contains(PLAN_PREFIX + date)
 
-    /** Only plans that met the minimum are ever stored here, so its presence means the day is planned. */
+    /** Only plans that had enough in them are ever stored here, so its presence means the day is planned. */
     fun plan(context: Context, date: LocalDate): DayPlan =
         PlanTomorrow.decodePlan(prefs(context).getString(PLAN_PREFIX + date, null))
 
     /** Saves the plan if it has enough in it, which also lifts any lock waiting on that day. */
     fun savePlan(context: Context, date: LocalDate, plan: DayPlan, now: LocalDateTime = LocalDateTime.now()): Boolean {
-        if (plan.size < PlanTomorrow.requiredHalfHours(settings(context), date, now)) return false
+        val overdue = overdue(context, now)
+        if (plan.size < PlanTomorrow.halfHoursToSave(settings(context), date, overdue, now)) return false
         prefs(context).edit()
             .putString(PLAN_PREFIX + date, PlanTomorrow.encodePlan(plan))
             .remove(DRAFT_PREFIX + date)
             .commit()
-        PlanTomorrowReminder.cancelNotification(context)
+        // Planning today leaves the reminder for tomorrow's plan alone.
+        if (date == PlanTomorrow.planningDay(overdue, now)) PlanTomorrowReminder.cancelNotification(context)
         PlanTomorrowReminder.reschedule(context)
         PlanWidget.refresh(context)
         return true

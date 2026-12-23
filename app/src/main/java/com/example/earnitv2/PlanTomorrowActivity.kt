@@ -27,6 +27,9 @@ class PlanTomorrowActivity : ComponentActivity() {
     private var activities by mutableStateOf(emptyList<String>())
     private var checkIn by mutableStateOf<DailyCommitment?>(null)
     private var requiredHalfHours by mutableStateOf(0)
+    private var openSlots by mutableStateOf(emptyList<Int>())
+    private var canPlanToday by mutableStateOf(false)
+    private var planToday by mutableStateOf(false)
     private var openedSomethingAgain by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,6 +39,7 @@ class PlanTomorrowActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(WarmInk.toArgb())
         )
         val restored = savedInstanceState?.getString(STATE_STEP)?.let { name -> Step.entries.firstOrNull { it.name == name } }
+        planToday = savedInstanceState?.getBoolean(STATE_TODAY) ?: intent.getBooleanExtra(EXTRA_TODAY, false)
         load()
         when (restored) {
             null -> begin(intent)
@@ -61,13 +65,21 @@ class PlanTomorrowActivity : ComponentActivity() {
                         },
                         onNotNow = { step = Step.Planner }
                     )
-                    step == Step.Saved -> PlanSavedScreen(target, plan, openedSomethingAgain, onDone = ::finish, onEdit = { step = Step.Planner })
+                    step == Step.Saved -> PlanSavedScreen(
+                        target, plan, openedSomethingAgain, stillDue(), onDone = ::finish, onEdit = { step = Step.Planner }
+                    )
                     else -> PlannerScreen(
                         target = target,
                         plan = plan,
                         activities = activities,
                         requiredHalfHours = requiredHalfHours,
-                        dueLabel = planningTimeLabel(PlanTomorrowStore.settings(this).dueMinute),
+                        openSlots = openSlots,
+                        dueLabel = planningTimeLabel(PlanTomorrowStore.settings(this).dueMinute).takeUnless { canPlanToday && planToday },
+                        planToday = planToday.takeIf { canPlanToday },
+                        onPlanTodayChange = {
+                            planToday = it
+                            load()
+                        },
                         dayBefore = PlanTomorrowStore.plan(this, target.minusDays(1)),
                         onPlanChange = {
                             plan = it
@@ -88,6 +100,7 @@ class PlanTomorrowActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        planToday = intent.getBooleanExtra(EXTRA_TODAY, false)
         load()
         begin(intent)
     }
@@ -97,29 +110,48 @@ class PlanTomorrowActivity : ComponentActivity() {
         if (step == Step.Saved) return
         val now = LocalDateTime.now()
         // Left open past midnight or a deadline, this can be about a different day now.
-        if (PlanTomorrow.planningDay(PlanTomorrowStore.overdue(this, now), now) != target) load()
-        requiredHalfHours = required(now)
+        // The day being planned stays the same one when midnight turns tomorrow into today.
+        if (target == now.toLocalDate()) planToday = true
+        if (PlanTomorrow.planningDay(PlanTomorrowStore.overdue(this, now), now, planToday) != target) load() else readClock(now)
         if (step == Step.Locked && !PlanTomorrowStore.blocksEverything(this)) finish()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_STEP, step.name)
+        outState.putBoolean(STATE_TODAY, planToday)
         super.onSaveInstanceState(outState)
     }
 
     private fun load() {
         val now = LocalDateTime.now()
-        target = PlanTomorrow.planningDay(PlanTomorrowStore.overdue(this, now), now)
+        target = PlanTomorrow.planningDay(PlanTomorrowStore.overdue(this, now), now, planToday)
         plan = PlanTomorrowStore.draft(this, target)
         activities = PlanTomorrowStore.activities(this)
-        requiredHalfHours = required(now)
+        readClock(now)
     }
 
-    private fun required(now: LocalDateTime): Int =
-        PlanTomorrow.requiredHalfHours(PlanTomorrowStore.settings(this), target, now).coerceAtLeast(1)
+    /** Everything on the planner that depends on the time. */
+    private fun readClock(now: LocalDateTime) {
+        val overdue = PlanTomorrowStore.overdue(this, now)
+        requiredHalfHours = PlanTomorrow.halfHoursToSave(PlanTomorrowStore.settings(this), target, overdue, now)
+        openSlots = PlanTomorrow.openSlots(target, now)
+        canPlanToday = PlanTomorrow.canPlanToday(overdue, now)
+    }
+
+    /** After planning today: tomorrow still has its own deadline. */
+    private fun stillDue(): String? {
+        val settings = PlanTomorrowStore.settings(this)
+        val tomorrow = LocalDate.now().plusDays(1)
+        if (!settings.enabled || target >= tomorrow || PlanTomorrowStore.isPlanned(this, tomorrow)) return null
+        return "${planDayName(tomorrow)}'s plan is still due by ${planningTimeLabel(settings.dueMinute)}."
+    }
 
     private fun begin(intent: Intent) {
-        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) step = Step.Locked else startPlanning()
+        when {
+            intent.getBooleanExtra(EXTRA_LOCKED, false) -> step = Step.Locked
+            canPlanToday && planToday -> step = Step.Planner // no evening questions before planning today
+            else -> startPlanning()
+        }
     }
 
     /** The evening goes check-in first, then the plan. "Not now" on the check-in still reaches the plan. */
@@ -131,7 +163,7 @@ class PlanTomorrowActivity : ComponentActivity() {
     private fun save() {
         val wasLocking = PlanTomorrowStore.lockingPlan(this) != null
         if (!PlanTomorrowStore.savePlan(this, target, plan)) {
-            requiredHalfHours = required(LocalDateTime.now())
+            readClock(LocalDateTime.now())
             return
         }
         openedSomethingAgain = wasLocking && PlanTomorrowStore.lockingPlan(this) == null
@@ -158,10 +190,14 @@ class PlanTomorrowActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_LOCKED = "com.kaleel.earnitv2.extra.PLAN_LOCKED"
+        private const val EXTRA_TODAY = "com.kaleel.earnitv2.extra.PLAN_TODAY"
         private const val STATE_STEP = "plan_step"
+        private const val STATE_TODAY = "plan_today"
 
         fun planIntent(context: Context): Intent =
             Intent(context, PlanTomorrowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun todayIntent(context: Context): Intent = planIntent(context).putExtra(EXTRA_TODAY, true)
 
         fun lockIntent(context: Context): Intent = planIntent(context).putExtra(EXTRA_LOCKED, true)
 
