@@ -363,6 +363,7 @@ internal fun EarnRewardSetupStep(
     ruleName: String,
     onRuleNameChange: (String) -> Unit,
     earnApps: List<EarnItAppUiState>,
+    earnWebsites: List<String>,
     rewardApps: List<EarnItAppUiState>,
     rewardDomains: List<String>,
     selectedRatio: Int,
@@ -379,6 +380,7 @@ internal fun EarnRewardSetupStep(
         BuilderSection(number = 2, title = "Time in these apps earns time") {
             PickedAppsField(
                 apps = earnApps,
+                domains = earnWebsites,
                 emptyLabel = "Choose apps that earn",
                 dashedWhenEmpty = true,
                 onClick = onOpenEarnPicker

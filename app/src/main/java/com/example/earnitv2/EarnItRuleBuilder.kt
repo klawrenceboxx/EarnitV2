@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -114,7 +115,8 @@ fun EarnItRuleBuilder(
     onEditEndTime: () -> Unit,
     onSaveRule: () -> Unit,
     onCancel: () -> Unit,
-    selectedBlockedDomains: List<String> = emptyList()
+    selectedBlockedDomains: List<String> = emptyList(),
+    selectedAppWebsites: Map<String, String> = emptyMap()
 ) {
     val steps = builderStepsFor(rule.type)
     val currentStep = if (builderStep in steps) builderStep else steps.first()
@@ -188,6 +190,7 @@ fun EarnItRuleBuilder(
                         RequirementsStep(
                             apps = apps,
                             requirements = selectedRequirements,
+                            appWebsites = selectedAppWebsites,
                             selectedPackage = selectedRequirementPackage,
                             selectedMinutes = selectedRequirementMinutes,
                             editingIndex = editingRequirementIndex,
@@ -214,6 +217,9 @@ fun EarnItRuleBuilder(
                     ruleName = ruleName,
                     onRuleNameChange = onRuleNameChange,
                     earnApps = draft.selectedEarnApps,
+                    earnWebsites = draft.selectedEarnApps
+                        .mapNotNull { app -> selectedAppWebsites[app.packageName]?.takeIf { it.isNotEmpty() } }
+                        .distinct(),
                     rewardApps = draft.selectedRewardApps,
                     rewardDomains = selectedBlockedDomains,
                     selectedRatio = selectedRatio,
@@ -719,6 +725,7 @@ private fun CountChip(count: Int) {
 private fun RequirementsStep(
     apps: List<EarnItRuleStore.LaunchableApp>,
     requirements: List<EarnItRuleStore.RuleRequirement>,
+    appWebsites: Map<String, String>,
     selectedPackage: String?,
     selectedMinutes: Int,
     editingIndex: Int?,
@@ -757,6 +764,7 @@ private fun RequirementsStep(
                 requirements.forEachIndexed { index, requirement ->
                     RequirementCard(
                         requirement = requirement,
+                        website = appWebsites[requirement.app.packageName].orEmpty(),
                         onEdit = { onEditRequirement(index) },
                         onDelete = { onDeleteRequirement(index) }
                     )
@@ -929,6 +937,7 @@ private fun RequirementDurationChip(
 @Composable
 private fun RequirementCard(
     requirement: EarnItRuleStore.RuleRequirement,
+    website: String,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -944,6 +953,7 @@ private fun RequirementCard(
         ) {
             Text(text = requirement.app.name, style = MaterialTheme.typography.titleSmall)
             Text(text = "${requirement.requiredSeconds / 60L} min required", style = MaterialTheme.typography.bodyMedium)
+            if (website.isNotEmpty()) IncludedWebsiteText(website)
         }
         TextButton(onClick = onEdit) {
             Text(text = "Edit")
@@ -1068,6 +1078,28 @@ internal fun compactRuleSoFarLines(
         }
     }
 }
+@Composable
+private fun IncludedWebsiteText(website: String) {
+    Text(
+        text = "Also counts $website",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** Asked when an app with a known website is added to, or taken off, a Rule. */
+@Composable
+internal fun WebsitePromptDialog(prompt: WebsitePrompt, onAnswer: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onAnswer(false) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(prompt.title) },
+        text = { Text(prompt.message) },
+        confirmButton = { Button(onClick = { onAnswer(true) }) { Text(prompt.confirmLabel) } },
+        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text(prompt.dismissLabel) } }
+    )
+}
+
 @Composable
 private fun EarnStep(
     rule: EarnItRuleStore.Rule,

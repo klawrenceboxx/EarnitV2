@@ -36,6 +36,7 @@ internal object RuleRestrictionPolicy {
         val changes = mutableListOf<RestrictionDimension>()
         compareSets(current.blockedApps.packages(), proposed.blockedApps.packages(), RestrictionReason.RewardAppsAdded, RestrictionReason.RewardAppsRemoved, changes)
         compareSets(current.normalizedBlockedDomains.toSet(), proposed.normalizedBlockedDomains.toSet(), RestrictionReason.WebsitesAdded, RestrictionReason.WebsitesRemoved, changes)
+        compareBlockedAppWebsites(current, proposed, changes)
         compareSets(current.activeDays, proposed.activeDays, RestrictionReason.ScheduleExpanded, RestrictionReason.ScheduleReduced, changes)
         compareSchedule(current, proposed)?.let(changes::add)
         if (current.enabled != proposed.enabled) {
@@ -59,6 +60,13 @@ internal object RuleRestrictionPolicy {
             EarnItRuleStore.RuleType.ScheduledBlock -> Unit
         }
         return result(*changes.toTypedArray())
+    }
+
+    /** Chrome blocks a known app's website unless the answer was "app only", so that answer loosens a Rule. */
+    private fun compareBlockedAppWebsites(current: EarnItRuleStore.Rule, proposed: EarnItRuleStore.Rule, out: MutableList<RestrictionDimension>) {
+        val kept = current.blockedApps.packages() intersect proposed.blockedApps.packages()
+        fun appOnly(rule: EarnItRuleStore.Rule) = kept.filter { rule.appWebsites[it] == AppWebsites.APP_ONLY }.toSet()
+        compareSets(appOnly(proposed), appOnly(current), RestrictionReason.WebsitesAdded, RestrictionReason.WebsitesRemoved, out)
     }
 
     private fun compareRequirements(current: EarnItRuleStore.Rule, proposed: EarnItRuleStore.Rule, out: MutableList<RestrictionDimension>) {

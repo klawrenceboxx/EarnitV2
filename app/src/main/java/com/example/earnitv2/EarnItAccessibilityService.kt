@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -34,6 +35,7 @@ class EarnItAccessibilityService : AccessibilityService() {
     private var pendingWebsiteBlock: PendingWebsiteBlock? = null
     private var websiteRedirectAttemptCount = 0
     private var activeBrowserPackage: String? = null
+    private val countedWebsite = CountedWebsiteSession(maxGapMillis = 3 * COUNTED_WEBSITE_TICK_MILLIS)
     private var browserRetryCount = 0
     private var foregroundRecheckCount = 0
 
@@ -107,6 +109,21 @@ class EarnItAccessibilityService : AccessibilityService() {
             websiteRedirectAttemptCount += 1
             browserPageObserver.redirectCurrentPageToPlaceholder(browserPackage, root)
             handler.postDelayed(this, WEBSITE_REDIRECT_RETRY_MILLIS)
+        }
+    }
+
+    /** Reading a page sends no events, so time on an included website is counted on a timer. */
+    private val countedWebsiteRunnable = object : Runnable {
+        override fun run() {
+            val browserPackage = activeBrowserPackage
+            val root = rootInActiveWindow
+            val screenInUse = getSystemService(PowerManager::class.java).isInteractive
+            if (browserPackage == null || !screenInUse || root?.packageName?.toString() != browserPackage) {
+                stopCountingWebsite()
+                return
+            }
+            val rules = EarnItRuleStore.getRules(this@EarnItAccessibilityService)
+            countWebsite(rules, browserPageObserver.observe(browserPackage, root)?.normalizedHost)
         }
     }
 
@@ -344,6 +361,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         val page = if (root?.packageName?.toString() == browserPackage) {
             browserPageObserver.observe(browserPackage, root)
         } else null
+        if (page != null) countWebsite(rules, page.normalizedHost)
         if (page == null) {
             stopActiveBlockedUsage()
             scheduleBrowserRetry(browserPackage)
@@ -382,6 +400,41 @@ class EarnItAccessibilityService : AccessibilityService() {
         result.primaryDenial?.let { denial ->
             redirectWebsiteThenLaunchBlocked(denial.rule, matchingDomain, denial.reason)
         }
+    }
+
+    /** Credits time on an included website to its app, then keeps counting if [host] is one. */
+    private fun countWebsite(rules: List<EarnItRuleStore.Rule>, host: String?) {
+        handler.removeCallbacks(countedWebsiteRunnable)
+        val counts = host == null || rules.any { rule ->
+            rule.enabled && rule.countedAppsForHost(host).isNotEmpty() && rule.blockedDomainForHost(host) == null
+        }
+        val now = System.currentTimeMillis()
+        val credit = if (counts) countedWebsite.observe(host, now) else countedWebsite.stop(now)
+        credit?.let { creditCountedWebsite(rules, it) }
+        if (countedWebsite.isActive) handler.postDelayed(countedWebsiteRunnable, COUNTED_WEBSITE_TICK_MILLIS)
+    }
+
+    private fun stopCountingWebsite() {
+        handler.removeCallbacks(countedWebsiteRunnable)
+        if (!countedWebsite.isActive) return
+        countedWebsite.stop(System.currentTimeMillis())?.let { creditCountedWebsite(EarnItRuleStore.getRules(this), it) }
+    }
+
+    private fun creditCountedWebsite(rules: List<EarnItRuleStore.Rule>, credit: CountedWebsiteSession.Credit) {
+        rules.flatMap { rule -> rule.countedAppsForHost(credit.host).map { it to rule } }
+            // A Rule that already earns from Chrome itself counts this time there.
+            .filterNot { (_, rule) -> ChromeBrowserAdapter.CHROME_PACKAGE in rule.earnAppPackages }
+            .groupBy({ it.first }, { it.second })
+            .forEach { (packageName, matchingRules) ->
+                RewardLedger.creditTrackedAppHandoff(
+                    context = this,
+                    rules = matchingRules,
+                    logicalPackageName = packageName,
+                    startedAtMillis = credit.startedAtMillis,
+                    endedAtMillis = credit.endedAtMillis
+                )
+            }
+        creditLatestProgress(rules)
     }
 
     private fun redirectWebsiteThenLaunchBlocked(
@@ -439,6 +492,7 @@ class EarnItAccessibilityService : AccessibilityService() {
     }
 
     private fun clearBrowserObservation() {
+        stopCountingWebsite()
         handler.removeCallbacks(browserRetryRunnable)
         activeBrowserPackage = null
         browserRetryCount = 0
@@ -794,6 +848,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         const val WEBSITE_REDIRECT_RETRY_MILLIS = 200L
         const val MAX_WEBSITE_REDIRECT_ATTEMPTS = 10
         const val WEBSITE_REDIRECT_GUARD_MILLIS = 2_500L
+        const val COUNTED_WEBSITE_TICK_MILLIS = 5_000L
         val SUPPORTED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,

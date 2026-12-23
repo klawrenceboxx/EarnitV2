@@ -189,6 +189,7 @@ All paths relative to `app/src/main/java/com/kaleel/earnitv2/` unless noted.
 |---|---|
 | `BrowserPage.kt` | Accessibility-based URL/hostname extraction from Chrome address bar |
 | `BlockedDomain.kt` | Domain matching + normalization logic |
+| `AppWebsites.kt` | App → website catalog, the "include the website too?" prompt, and timing of included websites in Chrome |
 | `TrackedAppHandoff.kt` | Special-case logic for apps like Gemini launching through Google app |
 
 **Theme**
@@ -238,7 +239,7 @@ enum class RuleType { EarnRewardTime, CompleteToUnlock, ScheduledBlock }
 ### Rule serialization
 
 Rules are serialized as URL-encoded fields joined by `\u001F`, records by `\u001E`.
-Field order is **positional** — adding new fields must append to end (field 16 = `requiresDailyCommitment`).
+Field order is **positional** — adding new fields must append to end (field 16 = `requiresDailyCommitment`, field 17 = `name`, field 18 = `appWebsites`, written only when not empty).
 Do not reorder or insert fields.
 
 ---
