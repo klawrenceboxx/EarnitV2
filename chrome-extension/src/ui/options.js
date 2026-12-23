@@ -377,17 +377,19 @@ function requirementList() {
 
 function renderSettings() {
   if (!settingsRoots) {
-    settingsRoots = { pauses: h("div"), strict: h("div"), sync: h("div"), commit: h("div") };
+    settingsRoots = { pauses: h("div"), research: h("div"), strict: h("div"), sync: h("div"), commit: h("div") };
     const version = chrome.runtime.getManifest().version;
     view.replaceChildren(h("main", { class: "page" },
       h("h1", {}, "Settings"),
       h("p", { class: "section-label" }, "Pauses"), settingsRoots.pauses,
+      h("p", { class: "section-label" }, "Research mode"), settingsRoots.research,
       h("p", { class: "section-label" }, "Strict Mode"), settingsRoots.strict,
       h("p", { class: "section-label" }, "Sync with your phone"), settingsRoots.sync,
       h("p", { class: "section-label" }, "Daily commitment"), settingsRoots.commit,
       h("p", { class: "small muted", style: "margin:24px 4px 0" }, `EarnIt for Chrome ${version}`)));
   }
   renderPauseSettings(settingsRoots.pauses);
+  renderResearchSettings(settingsRoots.research);
   renderStrictCard(settingsRoots.strict, state, refresh);
   renderSyncCard(settingsRoots.sync, state, refresh);
   renderCommitSettings(settingsRoots.commit);
@@ -426,6 +428,20 @@ function renderPauseSettings(root) {
       h("span", { class: "sub" }, s.pausesPerDay == null ? `${state.pausesUsedToday} used today` : `${state.pausesUsedToday} of ${s.pausesPerDay} used today`)),
       seg(PAUSES_PER_DAY_CHOICES, s.pausesPerDay, (c) => (c == null ? "No limit" : String(c)), "pausesPerDay", "Pauses per day")),
     alertRow.childElementCount ? h("div", { class: "gr" }, alertRow) : alertRow));
+}
+
+function renderResearchSettings(root) {
+  const on = state.settings.instagramResearch;
+  const strictOn = state.strictProtecting;
+  const note = !strictOn ? "Search, profiles and single videos stay open. The home feed, Reels and Explore stay locked until you earn them."
+    : on ? "Strict Mode is on. If you turn this off, it can't come back on until Strict Mode ends."
+    : "Strict Mode is on, so this can't be turned on until it ends.";
+  root.replaceChildren(h("div", { class: "group" },
+    h("div", { class: "gr" }, favicon("instagram.com"), h("span", { class: "grow", style: "font-size:16px" }, "Look things up on Instagram", h("span", { class: "sub" }, note)),
+      h("label", { class: "switch" },
+        h("input", { type: "checkbox", "aria-label": "Instagram research mode", checked: on, disabled: strictOn && !on,
+          onchange: async (e) => { await send("saveSettings", { settings: { instagramResearch: e.target.checked } }); refresh(); } }),
+        h("span")))));
 }
 
 function renderCommitSettings(root) {

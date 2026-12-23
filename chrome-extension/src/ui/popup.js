@@ -18,6 +18,7 @@ function siteActivity(state, host, verdict) {
   if (earning) return { kind: "earning", view: earning };
   const counting = live.find((v) => v.rule.type === RuleType.CompleteToUnlock && v.rule.requirements.some((r) => r.domain && domainMatches(r.domain, host)));
   if (counting) return { kind: "counting", view: counting };
+  if (verdict?.research) return { kind: "research" };
   if (verdict?.remainingSeconds != null) return { kind: "spending", seconds: verdict.remainingSeconds };
   if (verdict?.gated) return { kind: "open" };
   return { kind: "none" };
@@ -51,7 +52,7 @@ async function render() {
   site.replaceChildren();
   if (tab?.url?.startsWith("http")) {
     const host = new URL(tab.url).hostname.replace(/^www\./, "");
-    const verdict = await send("check", { url: tab.url });
+    const verdict = await send("check", { url: tab.url, tabId: tab.id });
     const act = siteActivity(state, host, verdict);
     const top = (chip) => h("div", { class: "row", style: "gap:10px" }, favicon(host), h("strong", { class: "grow", style: "font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, host), chip);
     if (act.kind === "earning") {
@@ -70,6 +71,10 @@ async function render() {
       site.append(h("div", { class: "card spending" },
         top(h("span", { class: "chip c-paused" }, h("span", { class: "dot" }), "Spending")),
         h("p", { class: "small muted", style: "margin-top:10px" }, h("strong", { class: "num", style: "color:var(--text)" }, `${formatLong(act.seconds)}`), " of Reward Time left here.")));
+    } else if (act.kind === "research") {
+      site.append(h("div", { class: "card" },
+        top(h("span", { class: "chip" }, "Research")),
+        h("p", { class: "small muted", style: "margin-top:10px" }, "Search, profiles and single videos are open and don't use Reward Time.")));
     } else {
       site.append(h("div", { class: "card" }, top(h("span", { class: "small muted" }, act.kind === "open" ? "Open right now" : "Not in any rule"))));
     }
