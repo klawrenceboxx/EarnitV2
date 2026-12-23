@@ -62,6 +62,23 @@ export function typeIcon(type, small = false) {
   return h("span", { class: `type-icon ${small ? "sm" : ""} ${typeClass(type)}`, html: ICON[type](small ? 18 : 22) });
 }
 
+/** Chrome's stand-in icon for sites it has no favicon for is a grey globe: every pixel is grey. */
+function looksLikeDefaultGlobe(img) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 16;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, 16, 16);
+    const d = ctx.getImageData(0, 0, 16, 16).data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] > 40 && Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 24) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Site icon from Chrome's favicon cache, with a lettered tile underneath while it loads or if there is none. */
 const FAV_COLORS = ["#7fb0f0", "#8fcb8f", "#f08a7e", "#c9a2e0", "#e8c28a", "#e8e2dc", "#6fa8dc"];
 export function favicon(domain) {
@@ -72,7 +89,7 @@ export function favicon(domain) {
     const img = h("img", { alt: "", src: `${chrome.runtime.getURL("/_favicon/")}?pageUrl=${encodeURIComponent("https://" + domain)}&size=32` });
     // Chrome returns a grey globe for unknown sites; keep the letter tile unless a real icon loads.
     img.addEventListener("load", () => {
-      if (img.naturalWidth >= 16) { tile.textContent = ""; tile.style.background = "#fff"; tile.append(img); }
+      if (img.naturalWidth >= 16 && !looksLikeDefaultGlobe(img)) { tile.textContent = ""; tile.style.background = "#fff"; tile.append(img); }
     });
   }
   return tile;
@@ -161,9 +178,34 @@ export function ruleStatus(view) {
         : { text: `Locked · ${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min`, cls: "c-complete", kind: "locked" };
     }
     case RuleType.ScheduledBlock:
-      return { text: "Locked now", cls: "c-schedule", kind: "locked" };
+      return { text: lockedUntil(rule), cls: "c-schedule", kind: "locked" };
   }
   return { text: "", cls: "c-muted", kind: "idle" };
+}
+
+/** "Locked until 5:00 PM" for the time window that is running now, or "Locked all day". */
+export function lockedUntil(rule, now = new Date()) {
+  const m = now.getHours() * 60 + now.getMinutes();
+  const w = (rule.timeWindows || []).find((t) => (t.startMinute <= t.endMinute ? m >= t.startMinute && m < t.endMinute : m >= t.startMinute || m < t.endMinute));
+  if (!w || (w.startMinute === 0 && w.endMinute >= 1439)) return "Locked all day";
+  return `Locked until ${formatMinute(w.endMinute)}`;
+}
+
+/** Short line under a rule in the popup: "1:35 ready · youtube.com, instagram.com". */
+export function popupLine(view) {
+  const st = ruleStatus(view);
+  const sites = effectiveBlockedDomains(view.rule);
+  const where = sites.length > 2 ? `${sites.slice(0, 2).join(", ")} +${sites.length - 2}` : sites.join(", ");
+  let text = st.text;
+  if (st.kind !== "paused" && st.kind !== "off" && st.kind !== "idle") {
+    if (view.rule.type === RuleType.EarnRewardTime) {
+      text = view.snapshot.remainingRewardSeconds > 0 ? `${formatBalance(view.snapshot.remainingRewardSeconds)} ready` : "Nothing ready yet";
+    } else if (view.rule.type === RuleType.CompleteToUnlock && st.kind === "locked") {
+      const t = requirementTotals(view);
+      text = `${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min done`;
+    }
+  }
+  return where ? `${text} · ${where}` : text;
 }
 
 export function statusChip(view) {
@@ -192,7 +234,19 @@ export function pageHeader(active) {
     h("a", { class: "brand", href: "options.html#today" }, logo(40), "EarnIt"),
     h("nav", { class: "tabs", "aria-label": "EarnIt" },
       h("a", { href: "options.html#today", "aria-current": active === "today" ? "page" : null }, "Today"),
-      h("a", { href: "options.html#settings", "aria-current": active === "settings" ? "page" : null }, "Settings")));
+      h("a", { href: "options.html#settings", "aria-current": active === "settings" ? "page" : null }, "Settings")),
+    h("a", { class: "sync-status", id: "sync-status", href: "options.html#settings", hidden: true }));
+}
+
+/** Top-bar line that says whether this browser is synced with the phone. Hidden when signed out. */
+export function updateSyncStatus(sync) {
+  const el = document.getElementById("sync-status");
+  if (!el) return;
+  if (!sync?.email) { el.hidden = true; return; }
+  const ok = sync.lastOutcome === "Synced" && Date.now() - sync.lastSyncAt < 30 * 60 * 1000;
+  el.hidden = false;
+  el.classList.toggle("stale", !ok);
+  el.textContent = ok ? "Synced with your phone" : sync.lastOutcome === "SessionExpired" ? "Sign in again to sync" : "Not synced lately";
 }
 
 export { formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RULE_TYPE_META, RuleType };

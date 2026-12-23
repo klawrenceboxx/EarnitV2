@@ -15,6 +15,9 @@ import {
   remoteFor,
   effectiveBlockedDomains,
   effectiveEarnDomains,
+  earnDomainFor,
+  requirementFor,
+  ruleTitle,
 } from "./core/rules.js";
 import * as Strict from "./core/strict.js";
 import * as Pauses from "./core/pauses.js";
@@ -95,9 +98,16 @@ function blockedUrlFor(url) {
   return `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}`;
 }
 
-function summarise(state, url, result) {
+function summarise(state, url, result, now = new Date()) {
   const spend = result.spendRule ? result.runtime(result.spendRule).remainingRewardSeconds : null;
+  const host = result.host;
+  const earning = Boolean(host) && state.rules.some((r) => r.enabled && !state.pauses[r.id]
+    && isActiveAt(r, orlojDay(now), minuteOfDay(now))
+    && ((r.type === RuleType.EarnRewardTime && earnDomainFor(r, host)) || (r.type === RuleType.CompleteToUnlock && requirementFor(r, host))));
   return {
+    earning,
+    ruleName: result.spendRule ? ruleTitle(result.spendRule) : null,
+    earnHint: result.spendRule ? effectiveEarnDomains(result.spendRule)[0] || null : null,
     host: result.host,
     allowed: result.allowed,
     gated: Boolean(result.matchingRules && result.matchingRules.length),
@@ -105,6 +115,16 @@ function summarise(state, url, result) {
     reason: result.primaryDenial?.reason || null,
     ruleId: result.primaryDenial?.rule.id || result.spendRule?.id || null,
   };
+}
+
+/** Small dot on the toolbar icon: green while this tab earns, rose while it spends Reward Time. */
+function setBadge(tabId, mode) {
+  try {
+    chrome.action.setBadgeText({ tabId, text: mode ? " " : "" });
+    if (mode) chrome.action.setBadgeBackgroundColor({ tabId, color: mode === "earning" ? "#8fcb8f" : "#e8a79c" });
+  } catch {
+    /* tab gone */
+  }
 }
 
 async function redirectIfBlocked(tabId, url) {
@@ -233,6 +253,7 @@ const handlers = {
       const enriched = { ...result, host, runtime: runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger) };
       return { result: summarise(state, url, enriched), save: ["ledger"] };
     });
+    if (tabId != null) setBadge(tabId, out.allowed && out.remainingSeconds != null ? "spending" : out.earning ? "earning" : null);
     if (!out.allowed && tabId != null) {
       try {
         await chrome.tabs.update(tabId, { url: blockedUrlFor(url) });
@@ -260,6 +281,7 @@ const handlers = {
           primaryRuleId: r.primaryDenial?.rule.id || null,
           rules,
           commitmentToday: state.commitments[dayKey] || null,
+          commitmentYesterday: state.commitments[todayKey(new Date(Date.now() - 86400000))] || null,
           strictProtecting: Strict.isProtecting(state.strict),
         },
       };

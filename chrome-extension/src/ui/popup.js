@@ -1,4 +1,4 @@
-import { send, h, logo, ICON, favicon, typeIcon, formatBalance, formatLong, ruleTitle, ruleStatus, totalReward, blockedLabel, requirementTotals, RuleType } from "./common.js";
+import { send, h, logo, ICON, favicon, typeIcon, formatBalance, formatLong, ruleTitle, ruleStatus, popupLine, totalReward, blockedLabel, requirementTotals, RuleType } from "./common.js";
 import { domainMatches, effectiveEarnDomains } from "../core/rules.js";
 
 const $ = (id) => document.getElementById(id);
@@ -81,7 +81,7 @@ async function render() {
         const st = ruleStatus(v);
         return h("a", { class: "rrow", href: "#", onclick: (e) => { e.preventDefault(); openPage(`rule/${v.rule.id}`); } },
           typeIcon(v.rule.type, true),
-          h("span", { class: "grow" }, h("span", { class: "t" }, ruleTitle(v.rule)), h("span", { class: "s" }, `${st.text} · ${blockedLabel(v.rule)}`)),
+          h("span", { class: "grow" }, h("span", { class: "t" }, ruleTitle(v.rule)), h("span", { class: "s" }, popupLine(v))),
           h("span", { style: "color:var(--muted);display:inline-flex", html: ICON.chevron(16) }));
       }));
   }

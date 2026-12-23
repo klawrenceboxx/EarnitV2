@@ -2,7 +2,7 @@
 //   #today · #rule/<id> · #new · #new/<type> · #edit/<id> · #settings · #pause/<id>
 import {
   send, h, ICON, favicon, typeIcon, typeClass, statusChip, ruleStatus, ruleSentence, ruleTitle, scheduleLabel,
-  formatBalance, formatLong, formatMinute, totalReward, focusToday, requirementTotals, pageHeader, timeOfDay, RuleType, RULE_TYPE_META,
+  formatBalance, formatLong, formatMinute, totalReward, focusToday, requirementTotals, pageHeader, updateSyncStatus, timeOfDay, RuleType, RULE_TYPE_META,
 } from "./common.js";
 import { ALLOWED_RATIOS, normalizeDomain, effectiveBlockedDomains, effectiveEarnDomains } from "../core/rules.js";
 import { PAUSE_LENGTHS, PAUSE_REASONS, PAUSE_WAIT_CHOICES, PAUSES_PER_DAY_CHOICES } from "../core/pauses.js";
@@ -45,6 +45,7 @@ async function go() {
   settingsRoots = null;
   const tab = route.name === "settings" || route.name === "pause" ? "settings" : "today";
   $("header").replaceChildren(pageHeader(tab));
+  updateSyncStatus(state?.sync);
   window.scrollTo(0, 0);
   render();
   if (route.name === "pause") {
@@ -499,6 +500,7 @@ $("pause-dialog").addEventListener("close", () => {
 
 async function refresh() {
   state = await send("getState");
+  updateSyncStatus(state?.sync);
   render();
 }
 

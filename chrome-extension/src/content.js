@@ -6,6 +6,8 @@
   let lastAt = null; // when the current focused stretch was last reported
   let timer = null;
   let pill = null;
+  let card = null;
+  let lastRes = null;
 
   const focused = () => document.visibilityState === "visible" && document.hasFocus();
 
@@ -37,9 +39,12 @@
 
   function showPill(res) {
     const show = res.allowed && res.remainingSeconds != null;
+    lastRes = res;
     if (!show) {
       pill?.remove();
+      card?.remove();
       pill = null;
+      card = null;
       return;
     }
     if (!pill) {
@@ -50,7 +55,7 @@
         "position:fixed;z-index:2147483647;right:16px;bottom:16px;display:flex;align-items:center;gap:10px;" +
         "padding:9px 16px 9px 12px;border-radius:999px;background:#1a1210;color:#f5ede4;" +
         "font:600 14px/1.2 'DM Sans',system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;" +
-        "box-shadow:0 8px 24px rgba(0,0,0,.3);pointer-events:none;letter-spacing:0";
+        "box-shadow:0 8px 24px rgba(0,0,0,.3);cursor:default;letter-spacing:0";
       const logo = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       logo.setAttribute("viewBox", "0 0 200 110");
       logo.setAttribute("width", "26");
@@ -65,7 +70,10 @@
       logo.appendChild(bridge);
       pill.append(logo, document.createElement("span"));
       (document.body || document.documentElement).appendChild(pill);
+      pill.addEventListener("mouseenter", showCard);
+      pill.addEventListener("mouseleave", () => { card?.remove(); card = null; });
     }
+    if (card) fillCard();
     const sec = Math.max(0, res.remainingSeconds);
     const m = Math.floor(sec / 60);
     const ss = String(sec % 60).padStart(2, "0");
@@ -73,6 +81,33 @@
     pill.lastChild.textContent = last ? `${m}:${ss} left, then it locks` : `${m}:${ss} left`;
     pill.style.background = last ? "#3a1f1b" : "#1a1210";
     pill.style.outline = last ? "2px solid #e8a79c" : "none";
+  }
+
+  // Hovering the pill explains it: which rule, and where to earn more.
+  function showCard() {
+    if (!pill) return;
+    card?.remove();
+    card = document.createElement("div");
+    card.setAttribute("data-earnit", "pill-card");
+    card.style.cssText =
+      "position:fixed;z-index:2147483647;right:16px;width:300px;padding:14px 16px;border-radius:16px;" +
+      "background:#1a1210;color:#f5ede4;font:400 14px/1.45 'DM Sans',system-ui,-apple-system,sans-serif;" +
+      "box-shadow:0 12px 32px rgba(0,0,0,.35);pointer-events:none;letter-spacing:0";
+    card.style.bottom = `${16 + pill.offsetHeight + 10}px`;
+    const label = document.createElement("div");
+    label.style.cssText = "font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#a89a8e;margin-bottom:6px";
+    card.append(label, document.createElement("div"));
+    (document.body || document.documentElement).appendChild(card);
+    fillCard();
+  }
+
+  function fillCard() {
+    const res = lastRes;
+    if (!card || !res) return;
+    const sec = Math.max(0, res.remainingSeconds || 0);
+    const time = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    card.firstChild.textContent = res.ruleName || "EarnIt";
+    card.lastChild.textContent = `${time} of Reward Time left on ${res.host || "this site"}.` + (res.earnHint ? ` Earn more on ${res.earnHint}.` : "");
   }
 
   function wake() {

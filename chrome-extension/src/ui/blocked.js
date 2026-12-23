@@ -90,24 +90,38 @@ async function render() {
       break;
     }
     case "DailyCommitmentMissing": {
-      $("eyebrow").textContent = new Date().getHours() < 12 ? "Good morning" : `${host} is locked`;
+      const hr = new Date().getHours();
+      $("eyebrow").textContent = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
       $("title").textContent = "What will you get done today?";
-      $("subtitle").textContent = "Write it down and your sites open as usual. One thing is enough.";
+      $("title").classList.add("one-line");
+      $("subtitle").textContent = "Write it down and your sites open as usual. Tonight you'll mark it done or not.";
+      document.body.classList.add("wide");
       const count = h("span", { class: "num" }, "0 / 280");
       const input = h("textarea", { rows: "3", maxlength: "280", "aria-label": "Today's commitment", placeholder: "e.g. Finish the pitch deck and send it to Sam" });
-      input.addEventListener("input", () => { count.textContent = `${input.value.length} / 280`; });
+      const sync = () => { count.textContent = `${input.value.length} / 280`; };
+      input.addEventListener("input", sync);
       input.addEventListener("focus", () => (typing = true));
       input.addEventListener("blur", () => (typing = false));
       const err = h("p", { class: "error hidden", role: "alert" });
+      content.append(h("div", { class: "commit-box" }, input, h("div", { class: "row between small muted" }, h("span", {}, "One thing is enough."), count)));
+      const prev = info.commitmentYesterday?.text;
+      if (prev) {
+        content.append(h("div", { class: "yesterday" },
+          h("p", { class: "label" }, "Yesterday"),
+          h("button", { class: "pill-choice sm", onclick: () => { input.value = prev; sync(); input.focus(); } }, `Same as yesterday: ${prev.length > 48 ? prev.slice(0, 47) + "…" : prev}`)));
+      }
       content.append(
-        h("div", { class: "commit-box" }, input, h("div", { class: "row between small muted" }, h("span", {}, `Asked by ${ruleTitle(rule)}.`), count)),
         err,
         h("button", { class: "btn block", style: "padding:17px;font-size:17px", onclick: async () => {
           const res = await send("setCommitment", { text: input.value });
           if (!res?.ok) { err.textContent = res?.error || "Couldn't save that."; err.classList.remove("hidden"); return; }
           typing = false;
+          document.body.classList.remove("wide");
+          $("title").classList.remove("one-line");
           render();
         } }, "Commit for today"));
+      actions.append(h("p", { class: "small muted" }, `Asked once a day by your ${ruleTitle(rule)} rule. Change it in `,
+        h("a", { href: chrome.runtime.getURL(`src/ui/options.html#rule/${encodeURIComponent(rule.id)}`), style: "color:var(--muted);text-decoration:underline" }, "the rule"), "."));
       setTimeout(() => input.focus(), 0);
       return; // no close-tab row: writing it is the way through
     }

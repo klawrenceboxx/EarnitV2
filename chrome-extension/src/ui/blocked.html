@@ -11,6 +11,10 @@
     main { width: min(560px, 100%); display: flex; flex-direction: column; gap: 20px; }
     .hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
     .hero h1 { font-size: 40px; line-height: 46px; }
+    body.wide main { width: min(600px, 100%); }
+    .hero h1.one-line { font-size: 46px; line-height: 52px; letter-spacing: -0.02em; white-space: nowrap; }
+    @media (max-width: 640px) { .hero h1.one-line { white-space: normal; font-size: 34px; line-height: 40px; } }
+    .yesterday { display: flex; flex-direction: column; align-items: center; gap: 8px; }
     .hero p { font-size: 17px; color: var(--muted); max-width: 500px; }
     .go { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--surface-raised); color: var(--text); font-size: 16px; font-weight: 600; }
     .go:hover { background: #352923; color: var(--text); }

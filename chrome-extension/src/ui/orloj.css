@@ -121,11 +121,15 @@ textarea { resize: none; }
 
 /* Extension page shell (rules + settings) */
 .topbar { height: 68px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 20px; padding: 0 40px; }
+.topbar .sync-status { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.topbar .sync-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--earn); }
+.topbar .sync-status.stale::before { background: var(--schedule); }
+.topbar .sync-status[hidden] { display: none; }
 .topbar .brand { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; color: var(--text); }
 .tabs { display: flex; gap: 4px; margin-left: 16px; }
 .tabs a { padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .tabs a[aria-current="page"] { background: var(--surface-raised); color: var(--text); }
-.page { width: min(760px, 100% - 40px); margin: 0 auto; padding: 32px 0 80px; }
+.page { width: min(720px, 100% - 40px); margin: 0 auto; padding: 32px 0 80px; }
 
 dialog { background: var(--surface-raised); color: var(--text); border: 1px solid var(--border); border-radius: 26px; padding: 30px 32px; width: min(600px, 94vw); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
 dialog::backdrop { background: rgba(10, 6, 5, .75); }
