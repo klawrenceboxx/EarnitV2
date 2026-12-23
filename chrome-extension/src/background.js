@@ -43,6 +43,7 @@ const DEFAULT_STATE = {
   pauseReasons: {}, // { ruleId: reason picked for the running pause }
   sync: emptySyncState(), // account session, rule journal, device id
   remoteLedger: null, // other devices' earned/spent time today: { day, rules: { id: { issued, consumed, progress } } }
+  remoteStrict: null, // Strict Mode from the phone: { protecting, since, platforms }
 };
 
 // ---------- Storage, serialised so concurrent ticks never overwrite each other ----------
@@ -130,7 +131,7 @@ function setBadge(tabId, mode) {
 async function redirectIfBlocked(tabId, url) {
   if (!url || url.startsWith(BLOCKED_PAGE)) return;
   if (Strict.isGuardedBrowserPage(url)) {
-    const protecting = await withState((state) => ({ result: Strict.isProtecting(state.strict) }));
+    const protecting = await withState((state) => ({ result: Strict.isProtectingAnywhere(state.strict, state.remoteStrict) }));
     if (protecting) {
       try {
         await chrome.tabs.update(tabId, { url: STRICT_PAGE });
@@ -198,7 +199,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 // When rules change, pauses end, or reward runs out elsewhere, re-check every open tab.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.rules || changes.pauses || changes.strict || changes.remoteLedger) recheckAllTabs();
+  if (changes.rules || changes.pauses || changes.strict || changes.remoteLedger || changes.remoteStrict) recheckAllTabs();
 });
 
 chrome.alarms.create("orloj-recheck", { periodInMinutes: 1 });
@@ -282,7 +283,8 @@ const handlers = {
           rules,
           commitmentToday: state.commitments[dayKey] || null,
           commitmentYesterday: state.commitments[todayKey(new Date(Date.now() - 86400000))] || null,
-          strictProtecting: Strict.isProtecting(state.strict),
+          strictProtecting: Strict.isProtectingAnywhere(state.strict, state.remoteStrict),
+          strictFromPhone: Strict.isRemoteProtecting(state.remoteStrict),
         },
       };
     });
@@ -298,7 +300,8 @@ const handlers = {
           blockedAttemptsToday: state.blockedAttempts[dayKey] || 0,
           onboarded: state.onboarded,
           strict: state.strict,
-          strictProtecting: Strict.isProtecting(state.strict),
+          strictProtecting: Strict.isProtectingAnywhere(state.strict, state.remoteStrict),
+          strictFromPhone: Strict.isRemoteProtecting(state.remoteStrict),
           incognitoAllowed: await chrome.extension.isAllowedIncognitoAccess(),
           settings: Pauses.normalizeSettings(state.settings),
           pausesUsedToday: state.pauseLog[dayKey] || 0,
@@ -322,7 +325,7 @@ const handlers = {
         return { result: { ok: false, error: "Add at least one site and how long to spend on it." } };
       }
       const i = state.rules.findIndex((r) => r.id === clean.id);
-      if (i >= 0 && Strict.isRuleProtected(state.strict, state.rules[i], state.pauses)) {
+      if (i >= 0 && Strict.isRuleProtected(state.strict, state.rules[i], state.pauses, state.remoteStrict)) {
         return { result: { ok: false, error: LOCKED } };
       }
       if (i >= 0) state.rules[i] = { ...clean, createdAtMillis: state.rules[i].createdAtMillis };
@@ -336,7 +339,7 @@ const handlers = {
   async deleteRule({ id }) {
     return withState((state) => {
       const rule = state.rules.find((r) => r.id === id);
-      if (Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
+      if (Strict.isRuleProtected(state.strict, rule, state.pauses, state.remoteStrict)) return { result: { ok: false, error: LOCKED } };
       state.rules = state.rules.filter((r) => r.id !== id);
       delete state.ledger[id];
       delete state.pauses[id];
@@ -349,7 +352,7 @@ const handlers = {
     return withState((state) => {
       const rule = state.rules.find((r) => r.id === id);
       if (!rule) return { result: { ok: false } };
-      if (!enabled && Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
+      if (!enabled && Strict.isRuleProtected(state.strict, rule, state.pauses, state.remoteStrict)) return { result: { ok: false, error: LOCKED } };
       rule.enabled = Boolean(enabled);
       if (rule.enabled) rule.lastActivatedAtMillis = Date.now();
       return { result: { ok: true }, save: ["rules"] };
@@ -360,7 +363,7 @@ const handlers = {
     return withState((state) => {
       const rule = state.rules.find((r) => r.id === ruleId);
       if (!rule) return { result: { ok: false, error: "That rule no longer exists." } };
-      if (Strict.isRuleProtected(state.strict, rule, state.pauses)) return { result: { ok: false, error: LOCKED } };
+      if (Strict.isRuleProtected(state.strict, rule, state.pauses, state.remoteStrict)) return { result: { ok: false, error: LOCKED } };
       const until = Pauses.pauseEndsAt(length, new Date());
       if (!until) return { result: { ok: false, error: "Pick how long to pause for." } };
       const day = todayKey();
@@ -379,7 +382,7 @@ const handlers = {
       const next = Pauses.normalizeSettings({ ...state.settings, ...settings });
       const current = Pauses.normalizeSettings(state.settings);
       // Strict Mode only allows making pausing harder: a longer wait or fewer pauses.
-      if (Strict.isProtecting(state.strict)) {
+      if (Strict.isProtectingAnywhere(state.strict, state.remoteStrict)) {
         const limit = (v) => (v == null ? Infinity : v);
         if (next.pauseWaitSeconds < current.pauseWaitSeconds || limit(next.pausesPerDay) > limit(current.pausesPerDay)) {
           return { result: { ok: false, error: "Strict Mode is on, so pausing can only get stricter until it ends." } };
@@ -504,7 +507,7 @@ function ruleView(state, rule, dayKey) {
     rule,
     snapshot: snap,
     pausedUntil: state.pauses[rule.id] || null,
-    locked: Strict.isRuleProtected(state.strict, rule, state.pauses),
+    locked: Strict.isRuleProtected(state.strict, rule, state.pauses, state.remoteStrict),
     activeNow: isActiveAt(rule, orlojDay(now), minuteOfDay(now)),
     effectiveBlockedDomains: effectiveBlockedDomains(rule),
     effectiveEarnDomains: effectiveEarnDomains(rule),

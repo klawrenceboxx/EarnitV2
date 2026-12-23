@@ -100,7 +100,7 @@ export function createSync({ withState, backend }) {
       }
       const localPayloads = Object.fromEntries(state.rules.filter((r) => !unreadable.has(r.id)).map((r) => [r.id, payloadText(r)]));
       const journal = Object.fromEntries(Object.entries(state.sync.journal || {}).filter(([id]) => !unreadable.has(id)));
-      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses)).map((r) => r.id));
+      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses, state.remoteStrict)).map((r) => r.id));
       const plan = planRules({ localPayloads, journal, remote, now: Date.now(), deviceId: state.sync.deviceId, protectedIds });
 
       for (const rec of plan.applyUpserts) {
@@ -142,6 +142,17 @@ export function createSync({ withState, backend }) {
       if (signature) state.sync = { ...state.sync, ledgerSignature: signature };
       return { save: ["remoteLedger", "sync"] };
     });
+    // ---- Strict Mode from the phone ----
+    try {
+      const strictRows = (await backend.fetchStrict(session)) || [];
+      await withState((state) => {
+        state.remoteStrict = Strict.remoteFromRows(strictRows);
+        return { save: ["remoteStrict"] };
+      });
+    } catch (e) {
+      if (e instanceof SyncError && e.kind === "unauthorized") throw e;
+      /* keep the last known state; try again next pass */
+    }
     if (!prunedToday) {
       try {
         await backend.pruneLedger(session, deviceId, todayKey(new Date(Date.now() - 7 * DAY_MS)));

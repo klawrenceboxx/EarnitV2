@@ -53,3 +53,21 @@ test("rejects bad configs and guards the extensions page", () => {
   assert.ok(S.isGuardedBrowserPage("edge://extensions"));
   assert.ok(!S.isGuardedBrowserPage("https://example.com/chrome://extensions"));
 });
+
+test("Strict Mode from the phone protects Chrome until the phone turns it off", async () => {
+  const S = await import("../src/core/strict.js");
+  const on = S.remoteFromRows([
+    { record_id: "android:p1", platform: "android", deleted: false, updated_at_ms: 5, payload: { v: 1, protecting: true } },
+    { record_id: "android:p2", platform: "android", deleted: false, updated_at_ms: 9, payload: { v: 1, protecting: false } },
+  ]);
+  assert.equal(on.protecting, true);
+  assert.equal(on.since, 5);
+  const rule = { id: "r", enabled: true };
+  assert.equal(S.isRuleProtected(S.inactive(), rule, {}, on), true);
+  assert.equal(S.isProtectingAnywhere(S.inactive(), on), true);
+  const off = S.remoteFromRows([{ record_id: "android:p1", platform: "android", deleted: false, updated_at_ms: 7, payload: { v: 1, protecting: false } }]);
+  assert.equal(S.isRuleProtected(S.inactive(), rule, {}, off), false);
+  // Unknown versions and tombstones don't count.
+  assert.equal(S.remoteFromRows([{ deleted: false, payload: { v: 2, protecting: true } }, { deleted: true, payload: { v: 1, protecting: true } }]).protecting, false);
+  assert.equal(S.isRemoteProtecting(null), false);
+});
