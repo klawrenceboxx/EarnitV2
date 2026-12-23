@@ -65,7 +65,7 @@ class BenjaminFranklinPlanningTest {
         assertEquals(9 * 60, nextPlanningStartMinute(LocalTime.of(9, 0)))
         assertEquals(9 * 60 + 30, nextPlanningStartMinute(LocalTime.of(9, 1)))
         assertEquals(23 * 60 + 30, nextPlanningStartMinute(LocalTime.of(23, 59)))
-        assertEquals("24:00", planningTimeLabel(1440))
+        assertEquals("12:00 AM", planningTimeLabel(1440))
     }
 
     @Test

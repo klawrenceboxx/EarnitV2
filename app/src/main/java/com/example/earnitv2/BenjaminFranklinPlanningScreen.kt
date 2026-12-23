@@ -160,7 +160,7 @@ private fun BfTimeBlockRow(
     ) {
         Text(
             "${planningTimeLabel(block.startMinute)}\n${planningTimeLabel(block.endMinute)}",
-            modifier = Modifier.width(56.dp),
+            modifier = Modifier.width(68.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
@@ -563,11 +563,7 @@ internal fun nextPlanningStartMinute(now: LocalTime): Int {
     return (((currentMinute + 29) / 30) * 30).coerceAtMost(1410)
 }
 
-internal fun planningTimeLabel(minuteOfDay: Int): String {
-    if (minuteOfDay == 1440) return "24:00"
-    val normalized = minuteOfDay.coerceIn(0, 1439)
-    return "%02d:%02d".format(normalized / 60, normalized % 60)
-}
+internal fun planningTimeLabel(minuteOfDay: Int): String = ClockTime.label(minuteOfDay)
 
 internal fun timeBlockStatusLabel(
     block: PlannedTimeBlock,

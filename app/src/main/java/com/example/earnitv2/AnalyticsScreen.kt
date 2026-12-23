@@ -940,8 +940,8 @@ private fun AnalyticsHourlyBarChart(values: List<Long>, color: Color) {
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM").forEach {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        listOf(0, 6, 12, 18, 23).forEach {
+            Text(formatHour(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (selectedHour in 0..23) {

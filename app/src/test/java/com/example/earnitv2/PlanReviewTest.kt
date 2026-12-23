@@ -70,9 +70,9 @@ class PlanReviewTest {
     @Test
     fun widgetSaysWhatIsOnNow() {
         fun now(minute: Int) = PlanWidgetState.build(at(minute), settings) { if (it == day) plan else emptyMap() }
-        assertEquals("Next: Edit reel at 09:00", now(8 * 60).now)
-        assertEquals("Edit reel until 11:00", now(9 * 60).now)
-        assertEquals("Next: Gym at 12:00", now(11 * 60).now)
+        assertEquals("Next: Edit reel at 9:00 AM", now(8 * 60).now)
+        assertEquals("Edit reel until 11:00 AM", now(9 * 60).now)
+        assertEquals("Next: Gym at 12:00 PM", now(11 * 60).now)
         assertEquals("Your plan is over for today", now(13 * 60).now)
         assertEquals(-1, now(13 * 60).currentIndex)
         assertEquals("No plan for today", PlanWidgetState.build(at(600), settings) { emptyMap() }.now)

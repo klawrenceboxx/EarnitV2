@@ -212,6 +212,11 @@ are treated as apps. Progress is read live from `DailyTodoStore`: 0, or `require
 and it stays finished for the day. A rule always needs real app time next to them (`includesAppTime()`). Progress syncs
 through the shared ledger; the texts stay on the device.
 
+**Times of day**
+
+Write every time of day through `ClockTime` (`ClockTime.kt`): `label(minuteOfDay)`, `label(epochMillis)`, `hourLabel(hour)`. It follows
+Settings → Display → "24-hour time" (off by default, so 9:30 PM). Time pickers take `ClockTime.uses24Hour`. Never format a time by hand.
+
 **Browser blocking**
 
 | File | Role |
@@ -263,6 +268,7 @@ enum class RuleType { EarnRewardTime, CompleteToUnlock, ScheduledBlock }
 | `feedback_identity` | `installation_id` UUID (shared by PostHog and feedback diagnostics) |
 | `feedback_crash_marker` | Pending crash diagnostics from previous session (consumed once on next launch) |
 | `plan_tomorrow` | Plan My Tomorrow settings, saved plans (`plan_<date>`), drafts (`draft_<date>`), what the person marked as happened (`happened_<date>`), activity list, Rules opted out |
+| `earnit_display` | `uses_24_hour` (Settings → Display) |
 | `daily_todos` | Today's to-dos and whether they were finished |
 | `earnit_cloud_sync` | Cloud Sync session tokens, per-Rule sync journal, device id. Excluded from Android backup |
 | `earnit_remote_ledger` | Other devices' earned/spent seconds and requirement progress for today (`RemoteLedgerStore`), added into `RewardLedger.snapshot`/`completionProgress` |

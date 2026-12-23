@@ -314,7 +314,8 @@ private fun HalfHourRow(slot: Int, plan: DayPlan, activities: List<String>, onTa
             time,
             style = MaterialTheme.typography.bodySmall,
             color = if (slot % 2 == 0) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(56.dp).padding(top = 4.dp)
+            maxLines = 1,
+            modifier = Modifier.width(68.dp).padding(top = 4.dp)
         )
         if (activity == null) {
             HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
@@ -584,7 +585,7 @@ private val previewPlan: DayPlan = mapOf(15 to "Meals", 16 to "Deep work", 17 to
 @Composable
 private fun PlannerScreenPreview() {
     EarnitV2Theme(darkTheme = true, dynamicColor = false) {
-        PlannerScreen(LocalDate.of(2026, 12, 24), previewPlan, PlanTomorrow.DEFAULT_ACTIVITIES, 12, "21:30", previewPlan, {}, {}, {}, {})
+        PlannerScreen(LocalDate.of(2026, 12, 24), previewPlan, PlanTomorrow.DEFAULT_ACTIVITIES, 12, "9:30 PM", previewPlan, {}, {}, {}, {})
     }
 }
 
@@ -592,6 +593,6 @@ private fun PlannerScreenPreview() {
 @Composable
 private fun PlanLockScreenPreview() {
     EarnitV2Theme(darkTheme = true, dynamicColor = false) {
-        PlanLockScreen(PlanLockUiState("Plan tomorrow first", "It was due at 21:30.", 4, 12), onPlan = {}, onOpen = {})
+        PlanLockScreen(PlanLockUiState("Plan tomorrow first", "It was due at 9:30 PM.", 4, 12), onPlan = {}, onOpen = {})
     }
 }

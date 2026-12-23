@@ -153,7 +153,8 @@ internal fun CloudSyncScreen(
                 )
                 StatusPill(
                     text = if (lastSyncAtMillis > 0L) {
-                        "Last synced " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastSyncAtMillis))
+                        "Last synced " + DateFormat.getDateInstance(DateFormat.SHORT).format(Date(lastSyncAtMillis)) +
+                            ", " + ClockTime.label(lastSyncAtMillis)
                     } else {
                         "Not synced yet"
                     },

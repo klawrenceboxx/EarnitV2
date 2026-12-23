@@ -28,10 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 internal const val QUICK_PAUSE_WAIT_SECONDS = 10
 internal const val PAUSE_OPTIONS_WAIT_SECONDS = 30
@@ -39,8 +36,7 @@ internal const val DEFAULT_PAUSE_MINUTES = 10
 internal val PAUSE_PRESET_MINUTES = listOf(15, 30)
 
 internal fun pauseBackOnLabel(nowMillis: Long, durationMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    "Back on at " + DateTimeFormatter.ofPattern("h:mm a", Locale.US)
-        .format(Instant.ofEpochMilli(nowMillis + durationMillis).atZone(zone))
+    "Back on at " + ClockTime.label(nowMillis + durationMillis, zone)
 
 internal fun pausedAppsLabel(rule: EarnItRuleStore.Rule): String {
     val names = rule.blockedApps.map { it.name } + rule.normalizedBlockedDomains.map(::websiteLabel)

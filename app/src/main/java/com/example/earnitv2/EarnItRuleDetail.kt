@@ -328,7 +328,9 @@ internal data class RuleStrictModeStatusUi(val title: String, val detail: String
 
 internal fun ruleStrictModeStatusUi(
     configuration: GlobalStrictModeConfiguration?,
-    formatActivationTime: (Long) -> String = { SimpleDateFormat("MMM d 'at' h:mm a", Locale.getDefault()).format(Date(it)) }
+    formatActivationTime: (Long) -> String = {
+        SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(it)) + " at " + ClockTime.label(it)
+    }
 ): RuleStrictModeStatusUi {
     when (configuration?.lifecycle ?: RuleStrictModeLifecycle.Disabled) {
         RuleStrictModeLifecycle.Disabled -> return RuleStrictModeStatusUi(

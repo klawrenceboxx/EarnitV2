@@ -10,7 +10,6 @@ import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
-import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -1658,7 +1657,7 @@ class MainActivity : ComponentActivity() {
             { _, hourOfDay, minute -> onTimeSelected(hourOfDay * 60 + minute) },
             safeMinute / 60,
             safeMinute % 60,
-            DateFormat.is24HourFormat(this)
+            ClockTime.uses24Hour
         ).show()
     }
 

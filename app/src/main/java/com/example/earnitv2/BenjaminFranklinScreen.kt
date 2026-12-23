@@ -948,7 +948,7 @@ private fun BfBlockOutcomeRow(block: PlannedTimeBlock) {
     ) {
         Text(
             "${planningTimeLabel(block.startMinute)}–${planningTimeLabel(block.endMinute)}",
-            modifier = Modifier.width(92.dp),
+            modifier = Modifier.width(128.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary
         )
@@ -1018,7 +1018,7 @@ internal fun BfTimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (hour: Int, minute: Int) -> Unit
 ) {
-    val state = rememberTimePickerState(initialHour = initialHour, initialMinute = initialMinute, is24Hour = true)
+    val state = rememberTimePickerState(initialHour = initialHour, initialMinute = initialMinute, is24Hour = ClockTime.uses24Hour)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Set reminder time") },
@@ -1242,4 +1242,4 @@ internal fun bfDateLabel(date: LocalDate): String {
 }
 
 private fun bfTimeLabel(hour: Int, minute: Int): String =
-    "%02d:%02d".format(hour, minute)
+    ClockTime.label(hour * 60 + minute)

@@ -156,7 +156,7 @@ internal fun PlanDayScreen(
     }
 }
 
-private val TIME_WIDTH = 52.dp
+private val TIME_WIDTH = 68.dp
 
 @Composable
 private fun happenedColors(activities: List<String>, activity: String, fromPhone: Boolean): Pair<Color, Color> = when {
@@ -174,6 +174,7 @@ private fun ReviewRow(before: PlanReviewSlot?, slot: PlanReviewSlot, activities:
             time,
             style = MaterialTheme.typography.bodySmall,
             color = if (slot.slot % 2 == 0) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
             modifier = Modifier.width(TIME_WIDTH).padding(top = 4.dp)
         )
         ReviewCell(

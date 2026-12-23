@@ -277,5 +277,5 @@ fun analyticsDuration(seconds: Long): String {
     val minutes = (seconds.coerceAtLeast(0) / 60)
     return when { minutes < 1 -> "<1m"; minutes < 60 -> "${minutes}m"; minutes % 60 == 0L -> "${minutes / 60}h"; else -> "${minutes / 60}h ${minutes % 60}m" }
 }
-fun formatHour(hour: Int): String = when (val h = ((hour % 24) + 24) % 24) { 0 -> "12 AM"; in 1..11 -> "$h AM"; 12 -> "12 PM"; else -> "${h - 12} PM" }
+fun formatHour(hour: Int): String = ClockTime.hourLabel(hour)
 fun projectedYearlyHours(weeklyImprovementSeconds: Long): Long? = weeklyImprovementSeconds.takeIf { it >= AnalyticsThresholds.MIN_PROJECTION_SECONDS }?.let { (it * 52.0 / 3_600.0).roundToLong() }

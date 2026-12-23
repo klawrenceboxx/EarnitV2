@@ -11,6 +11,7 @@ import java.util.UUID
 class MainApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        ClockTime.load(this)
         createNotificationChannels()
         if (CloudSync.isSignedIn(this)) CloudSyncWorker.schedule(this)
         val projectToken = BuildConfig.POSTHOG_PROJECT_TOKEN

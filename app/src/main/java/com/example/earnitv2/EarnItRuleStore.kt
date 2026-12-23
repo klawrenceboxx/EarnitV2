@@ -347,17 +347,7 @@ object EarnItRuleStore {
         }
     }
 
-    fun formatMinute(minute: Int): String {
-        val safeMinute = if (minute == 1_440) 0 else minute.coerceIn(0, 1_439)
-        val hour24 = safeMinute / 60
-        val minutes = safeMinute % 60
-        val suffix = if (hour24 < 12) "AM" else "PM"
-        val hour12 = when (val raw = hour24 % 12) {
-            0 -> 12
-            else -> raw
-        }
-        return "$hour12:${minutes.toString().padStart(2, '0')} $suffix"
-    }
+    fun formatMinute(minute: Int): String = ClockTime.label(minute)
 
     private fun migratedSingleRule(context: Context): Rule {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

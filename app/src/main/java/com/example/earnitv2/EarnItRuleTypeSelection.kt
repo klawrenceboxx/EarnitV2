@@ -54,7 +54,7 @@ enum class RuleTypeOption(
     ScheduledBlock(
         title = "Scheduled Block",
         description = "Apps stay locked during the hours you choose.",
-        example = "e.g. no YouTube on weekdays 9:00 to 17:00",
+        example = "e.g. no YouTube on weekdays 9 AM to 5 PM",
         ruleType = EarnItRuleStore.RuleType.ScheduledBlock
     )
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kaleel.earnitv2.ui.theme.EarnitV2Theme
 
@@ -396,6 +398,16 @@ internal fun EarnItSettings(
             )
         }
 
+        SectionLabel("Display", modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+        SettingsGroup {
+            SettingsSwitchRow(
+                title = "24-hour time",
+                subtitle = "Show 21:30 instead of 9:30 PM",
+                checked = ClockTime.uses24Hour,
+                onCheckedChange = { ClockTime.save(context, it) }
+            )
+        }
+
         SectionLabel("Help", modifier = Modifier.padding(top = 6.dp, start = 4.dp))
         SettingsGroup {
             SettingsRow(
@@ -404,25 +416,12 @@ internal fun EarnItSettings(
                 onClick = onOpenFeedback
             )
             SettingsDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Shake to report", style = MaterialTheme.typography.titleSmall)
-                    Text("Shake your phone to open feedback", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = shakeToReportEnabled,
-                    onCheckedChange = onShakeToReportChange,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = MaterialTheme.colorScheme.tertiary,
-                        checkedThumbColor = MaterialTheme.colorScheme.onTertiary
-                    )
-                )
-            }
+            SettingsSwitchRow(
+                title = "Shake to report",
+                subtitle = "Shake your phone to open feedback",
+                checked = shakeToReportEnabled,
+                onCheckedChange = onShakeToReportChange
+            )
             shakeSettingError?.let {
                 Text(
                     it,
@@ -490,6 +489,30 @@ private fun SettingsDivider() {
         modifier = Modifier.padding(start = 16.dp),
         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     )
+}
+
+@Composable
+private fun SettingsSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.tertiary,
+                checkedThumbColor = MaterialTheme.colorScheme.onTertiary
+            )
+        )
+    }
 }
 
 @Composable

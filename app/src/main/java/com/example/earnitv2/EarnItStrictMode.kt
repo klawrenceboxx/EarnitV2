@@ -64,9 +64,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -137,7 +134,7 @@ internal fun EarnItStrictModeScreen(
     }
 
     val activeSince = state.activatedAtMillis?.let {
-        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it))
+        ClockTime.label(it)
     }
     val (screenTitle, screenSubtitle) = when {
         pendingAction != null -> "Strict Mode" to null
@@ -929,7 +926,7 @@ private fun StrictModeReview(
     val charger = setup.protectionMethod == StrictModeProtectionMethod.Charger
     val untilLabel = if (configuration.durationType == StrictModeDurationType.Timed) {
         val end = System.currentTimeMillis() + 30_000L + (configuration.timedDurationMillis ?: 0L)
-        "${durationLabel(configuration.timedDurationMillis)}, until ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(end))}"
+        "${durationLabel(configuration.timedDurationMillis)}, until ${ClockTime.label(end)}"
     } else {
         "Until I turn it off"
     }
@@ -1022,7 +1019,7 @@ private fun StrictModeActivationCountdown(
             }
         )
         Text(
-            text = activeFromMillis?.let { "Strict Mode starts at ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(it))}" }
+            text = activeFromMillis?.let { "Strict Mode starts at ${ClockTime.label(it)}" }
                 ?: "Strict Mode is starting",
             style = MaterialTheme.typography.headlineSmall,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
