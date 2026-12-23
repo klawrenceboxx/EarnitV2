@@ -57,6 +57,40 @@ class StrictModePinTest {
         assertEquals(RuleStrictModeLifecycle.Active, fixture.store.globalConfiguration()?.lifecycle)
     }
 
+    @Test fun readingWithoutThePinStoreNoLongerStrandsStrictModeAndAnInvalidPinSetupIsRepaired() {
+        val clock = Clock()
+        val persistence = MemoryPersistence()
+        val withPin = GlobalStrictModeStore(persistence = persistence, pinStore = FakePinStore("2468"), nowMillis = { clock.now })
+        withPin.migrateToGlobal(StrictModeState())
+        withPin.requestGlobalActivation(StrictModeProtectionMethod.Pin, 0L, WAIT)
+        assertEquals(RuleStrictModeLifecycle.Active, withPin.globalConfiguration()?.lifecycle)
+
+        // What the old sync worker did: read through a store with no PIN store.
+        clock.now += 1_000L
+        val blind = GlobalStrictModeStore(persistence = persistence, nowMillis = { clock.now })
+        assertEquals(RuleStrictModeLifecycle.Invalid, blind.globalConfiguration()?.lifecycle)
+
+        // The app (with the PIN) repairs it: still protecting, and turning off works again.
+        clock.now += 1_000L
+        val repaired = withPin.globalConfiguration()
+        assertEquals(RuleStrictModeLifecycle.Active, repaired?.lifecycle)
+        assertTrue(repaired?.protectsLessRestrictiveChanges() == true)
+        val fixture = Fixture(withPin, clock)
+        val action = fixture.beginDeactivation()
+        assertTrue(withPin.verifyPin(action.id, "2468".toCharArray()) is PinVerificationResult.Verified)
+    }
+
+    @Test fun anInvalidPinSetupStaysInvalidWhenThereIsNoPin() {
+        val clock = Clock()
+        val persistence = MemoryPersistence()
+        val withPin = GlobalStrictModeStore(persistence = persistence, pinStore = FakePinStore("2468"), nowMillis = { clock.now })
+        withPin.migrateToGlobal(StrictModeState())
+        withPin.requestGlobalActivation(StrictModeProtectionMethod.Pin, 0L, WAIT)
+        clock.now += 1_000L
+        val noPin = GlobalStrictModeStore(persistence = persistence, pinStore = FakePinStore(null), nowMillis = { clock.now })
+        assertEquals(RuleStrictModeLifecycle.Invalid, noPin.globalConfiguration()?.lifecycle)
+    }
+
     private fun fixture(): Fixture {
         val clock = Clock()
         val pinStore = FakePinStore("2468")

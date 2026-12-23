@@ -92,7 +92,12 @@ internal object CloudSync {
     }.getOrDefault(true)
 
     private fun readStrictModeProtecting(context: Context): Boolean {
-        val global = GlobalStrictModeStore(SharedPreferencesStrictModeFoundationPersistence(context))
+        // The PIN store must be passed: without it a PIN-protected setup looks incomplete and
+        // reading it would save it as Invalid.
+        val global = GlobalStrictModeStore(
+            persistence = SharedPreferencesStrictModeFoundationPersistence(context),
+            pinStore = SharedPreferencesStrictModePinStore(context)
+        )
             .globalConfiguration()
             ?.protectsLessRestrictiveChanges() == true
         val legacy = StrictModeStore(SharedPreferencesStrictModePersistence(context))

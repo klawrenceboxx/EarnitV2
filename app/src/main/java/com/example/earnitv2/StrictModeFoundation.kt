@@ -997,6 +997,25 @@ internal class GlobalStrictModeStore(
             (config.lifecycle == RuleStrictModeLifecycle.PendingActivation && (config.activationRequestedAtMillis == null || config.activeFromMillis == null)) ||
             (config.activeFromMillis != null && config.activationRequestedAtMillis != null && config.activeFromMillis < config.activationRequestedAtMillis)
         if (structurallyInvalid && config.lifecycle != RuleStrictModeLifecycle.Disabled) return config.copy(lifecycle = RuleStrictModeLifecycle.Invalid, updatedAtMillis = now)
+        // Repair: builds up to fc6b470 read Strict Mode from the sync worker without the PIN store,
+        // which marked a PIN-protected configuration Invalid and saved it, leaving no way to turn
+        // it off. When the PIN exists and the setup is complete, restore it to Active (still
+        // protecting, and the PIN turn-off flow works again).
+        if (config.lifecycle == RuleStrictModeLifecycle.Invalid &&
+            config.protectionMethod == StrictModeProtectionMethod.Pin &&
+            pinStore?.hasPin() == true &&
+            config.activeFromMillis != null && now >= config.activeFromMillis &&
+            authorizationMethods.handlerFor(StrictModeProtectionMethod.Pin)?.isConfigurationComplete(config) == true
+        ) {
+            return normalize(
+                config.copy(
+                    lifecycle = RuleStrictModeLifecycle.Active,
+                    deactivationStartedAtMillis = null,
+                    deactivationAvailableAtMillis = null,
+                    updatedAtMillis = now
+                )
+            )
+        }
         if (config.lifecycle == RuleStrictModeLifecycle.PendingActivation && now >= requireNotNull(config.activeFromMillis)) {
             return normalize(config.copy(lifecycle = RuleStrictModeLifecycle.Active, updatedAtMillis = now))
         }
