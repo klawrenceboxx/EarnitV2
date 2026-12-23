@@ -81,7 +81,7 @@ the phone and 5 on lichess.org count together.
 
 Clients delete their own rows older than seven days once a day.
 
-## Rule payload (version 1)
+## Rule payload (versions 1 and 2)
 
 ```json
 {
@@ -98,6 +98,11 @@ Clients delete their own rows older than seven days once a day.
 }
 ```
 
+- `appSites` (version 2, optional) holds the answers to "include the website too?", asked on the phone when an app is added:
+  `{ "com.duolingo": "duolingo.com", "com.instagram.android": "" }`. A domain means time on that site counts as the app;
+  `""` means the app only, so Chrome must not use its `APP_WEB_DOMAINS` default. No entry means nobody was asked and the
+  default applies. A website that should be blocked is simply in `blockedDomains`. Write `v: 2` only when `appSites` is
+  not empty; otherwise write `v: 1`, so clients that haven't updated keep syncing the Rule.
 - `ratio` is reward minutes per 10 productive minutes.
 - Days are 1 = Monday … 7 = Sunday. Minutes are 0–1439 for `start`, 1–1440 for `end`; `start > end` is an overnight window.
 - A client ignores a payload whose `v` is higher than it understands and does not overwrite it. Any change to this shape must bump `v`.

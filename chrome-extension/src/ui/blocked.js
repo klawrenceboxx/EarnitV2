@@ -1,4 +1,4 @@
-import { send, h, formatDuration, ratioLabel, requirementBars, siteLink, typeIcon, typeBadge, ruleTitle, scheduleLabel } from "./common.js";
+import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals } from "./common.js";
 
 const params = new URLSearchParams(location.search);
 const target = params.get("url") || "";
@@ -6,9 +6,25 @@ let host = "";
 try { host = new URL(target).hostname.replace(/^www\./, ""); } catch { /* bad url */ }
 
 const $ = (id) => document.getElementById(id);
-const PAUSE_COUNTDOWN = 10; // seconds of friction before a pause, same as Android
-const PAUSE_MINUTES = 5;
-let countdownTimer = null;
+$("logo").append(logo(120));
+let typing = false; // don't redraw while the commitment box is in use
+
+const goRow = (domain) =>
+  h("a", { class: "go", href: `https://${domain}` }, favicon(domain), h("span", { class: "grow" }, domain), h("span", { style: "color:var(--accent);display:inline-flex", html: ICON.external(18) }));
+
+function commitmentCard(info) {
+  if (!info.commitmentToday) return "";
+  return h("section", { class: "card" },
+    h("p", { class: "label" }, "What will you get done today?"),
+    h("p", { style: "margin-top:6px;font-size:19px;line-height:26px;font-weight:600" }, info.commitmentToday.text));
+}
+
+function windowEnd(rule) {
+  const now = new Date();
+  const m = now.getHours() * 60 + now.getMinutes();
+  const w = rule.timeWindows.find((x) => (x.startMinute < x.endMinute ? m >= x.startMinute && m < x.endMinute : m >= x.startMinute || m < x.endMinute));
+  return w && !(w.startMinute === 0 && w.endMinute === 1440) ? formatMinute(w.endMinute) : null;
+}
 
 async function render() {
   const info = await send("blockInfo", { url: target });
@@ -18,73 +34,105 @@ async function render() {
   actions.replaceChildren();
 
   if (!info || info.allowed) {
+    $("eyebrow").textContent = host ? `${host} is open` : "";
     $("title").textContent = "You're good to go";
-    $("subtitle").textContent = host ? `${host} is open again.` : "";
-    actions.append(h("a", { class: "btn block", href: target }, `Continue to ${host || "site"}`));
+    $("subtitle").textContent = "You earned it. Enjoy, then get back to it.";
+    actions.append(h("a", { class: "btn block", href: target }, `Continue to ${host || "the site"}`));
     return;
   }
 
   const primary = info.rules.find((v) => v.rule.id === info.primaryRuleId) || info.rules[0];
   const { rule, snapshot } = primary;
+  $("eyebrow").textContent = `${host} is locked`;
 
   switch (info.reason) {
-    case "OutOfRewardTime":
+    case "OutOfRewardTime": {
+      const earn = primary.effectiveEarnDomains || rule.earnDomains;
       $("title").textContent = "Earn it first";
-      $("subtitle").textContent = `${host} needs reward time. Spend time on a productive site to earn it.`;
-      content.append(
-        h("div", { class: "card stack" },
-          h("div", { class: "row" }, typeIcon(rule.type), h("div", { class: "grow" }, h("h3", {}, ruleTitle(rule)), h("p", { class: "muted small" }, `Every 10 min of focus earns ${rule.rewardSecondsPerProductiveSecond} min here (${ratioLabel(rule)})`)), typeBadge(rule.type)),
-          h("div", { class: "row between" },
-            h("div", {}, h("div", { class: "muted small" }, "Earned today"), h("div", { class: "big-number" }, formatDuration(snapshot.rewardIssuedSeconds))),
-            h("div", { style: "text-align:right" }, h("div", { class: "muted small" }, "Focus time today"), h("div", { class: "big-number" }, formatDuration(snapshot.productiveCreditedSeconds)))
-          ),
-          h("p", { class: "small muted" }, "Earn on:"),
-          h("div", { class: "chips" }, (primary.effectiveEarnDomains || rule.earnDomains).map(siteLink)),
-          (rule.phoneApps?.earn || []).length
-            ? h("p", { class: "small muted" }, `Time earned on your phone (${rule.phoneApps.earn.map((a) => a.name).join(", ")}) counts here too.`)
-            : ""
-        )
-      );
+      $("subtitle").textContent = snapshot.rewardIssuedSeconds > 0
+        ? `You've used your Reward Time. 10 min on an earn site adds ${rule.rewardSecondsPerProductiveSecond} min here.`
+        : `No Reward Time yet today. 10 min on an earn site adds ${rule.rewardSecondsPerProductiveSecond} min here.`;
+      content.append(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:12px" },
+        h("div", { class: "row between" }, h("span", { class: "label" }, "Earn on"),
+          h("span", { class: "small muted" }, `Focus today ${formatLong(snapshot.productiveCreditedSeconds)} · earned ${formatLong(snapshot.rewardIssuedSeconds)}`)),
+        ...earn.map(goRow),
+        (rule.phoneApps?.earn || []).length ? h("p", { class: "small muted" }, `Time in ${rule.phoneApps.earn.map((a) => a.name).join(", ")} on your phone counts too.`) : ""));
       break;
-    case "CompleteToUnlockIncomplete":
+    }
+    case "CompleteToUnlockIncomplete": {
+      const t = requirementTotals(primary);
       $("title").textContent = "Finish first, then scroll";
-      $("subtitle").textContent = `${host} unlocks for the rest of today once these are done.`;
-      content.append(
-        h("div", { class: "card stack" },
-          h("div", { class: "row" }, typeIcon(rule.type), h("div", { class: "grow" }, h("h3", {}, ruleTitle(rule))), typeBadge(rule.type)),
-          ...requirementBars(primary),
-          h("div", { class: "chips" }, rule.requirements.filter((r) => r.domain).map((r) => siteLink(r.domain)))
-        )
-      );
+      $("subtitle").textContent = `${host} opens for the rest of today once these are done.`;
+      content.append(h("section", { class: "card", style: "display:flex;flex-direction:column;gap:18px" },
+        h("div", { class: "row" },
+          h("span", { class: "type-icon sm c-complete", html: ICON.CompleteToUnlock(20) }),
+          h("strong", { class: "grow", style: "font-size:17px" }, ruleTitle(rule)),
+          h("span", { class: "small num", style: "color:var(--complete);font-weight:600" }, `${t.done} of ${t.count} done`)),
+        ...rule.requirements.map((r) => {
+          const got = Math.min(r.requiredSeconds, snapshot.requirementProgressSeconds[r.id] || 0);
+          const done = got >= r.requiredSeconds;
+          return h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+            h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain ? r.domain : `${r.name} (phone app)`),
+              done ? h("span", { class: "small", style: "color:var(--earn);font-weight:600;display:inline-flex;align-items:center;gap:4px" }, h("span", { html: ICON.check(16), style: "display:inline-flex" }), "Done")
+                   : h("span", { class: "small muted num" }, `${Math.floor(got / 60)} / ${Math.round(r.requiredSeconds / 60)} min`),
+              r.domain && !done ? h("a", { class: "btn secondary small", href: `https://${r.domain}` }, "Open") : ""),
+            h("div", { class: `bar ${done ? "c-earn" : "c-complete"}`, style: "height:8px" }, h("span", { style: `width:${Math.round((got / r.requiredSeconds) * 100)}%` })));
+        })));
       break;
-    case "ScheduledBlockActive":
-      $("title").textContent = "Blocked right now";
-      $("subtitle").textContent = `${host} is blocked on this schedule. It opens again when the window ends.`;
-      content.append(
-        h("div", { class: "card row" }, typeIcon(rule.type), h("div", { class: "grow" }, h("h3", {}, ruleTitle(rule)), h("p", { class: "muted small" }, scheduleLabel(rule))), typeBadge(rule.type))
-      );
+    }
+    case "ScheduledBlockActive": {
+      const end = windowEnd(rule);
+      $("title").textContent = "Locked right now";
+      $("subtitle").textContent = end ? `${host} opens again at ${end}.` : `${host} is locked all day today.`;
+      content.append(h("section", { class: "card row" },
+        h("span", { class: "type-icon sm c-schedule", html: ICON.ScheduledBlock(20) }),
+        h("span", { class: "grow" }, h("strong", { style: "display:block;font-size:17px" }, ruleTitle(rule)), h("span", { class: "small muted" }, scheduleLabel(rule)))));
       break;
+    }
     case "DailyCommitmentMissing": {
+      const hr = new Date().getHours();
+      $("eyebrow").textContent = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
       $("title").textContent = "What will you get done today?";
-      $("subtitle").textContent = "Write today's commitment before anything unlocks. You'll review it tonight.";
-      const input = h("textarea", { placeholder: "e.g. Finish the pitch deck and send it to Sam", maxlength: "280" });
-      const err = h("p", { class: "error hidden" });
-      const save = h("button", { class: "btn block", onclick: async () => {
-        const res = await send("setCommitment", { text: input.value });
-        if (!res?.ok) { err.textContent = res?.error || "Couldn't save that."; err.classList.remove("hidden"); return; }
-        render();
-      } }, "Commit for today");
-      content.append(h("div", { class: "card stack" }, input, err, save));
-      break;
+      $("title").classList.add("one-line");
+      $("subtitle").textContent = "Write it down and your sites open as usual. Tonight you'll mark it done or not.";
+      document.body.classList.add("wide");
+      const count = h("span", { class: "num" }, "0 / 280");
+      const input = h("textarea", { rows: "3", maxlength: "280", "aria-label": "Today's commitment", placeholder: "e.g. Finish the pitch deck and send it to Sam" });
+      const sync = () => { count.textContent = `${input.value.length} / 280`; };
+      input.addEventListener("input", sync);
+      input.addEventListener("focus", () => (typing = true));
+      input.addEventListener("blur", () => (typing = false));
+      const err = h("p", { class: "error hidden", role: "alert" });
+      content.append(h("div", { class: "commit-box" }, input, h("div", { class: "row between small muted" }, h("span", {}, "One thing is enough."), count)));
+      const prev = info.commitmentYesterday?.text;
+      if (prev) {
+        content.append(h("div", { class: "yesterday" },
+          h("p", { class: "label" }, "Yesterday"),
+          h("button", { class: "pill-choice sm", onclick: () => { input.value = prev; sync(); input.focus(); } }, `Same as yesterday: ${prev.length > 48 ? prev.slice(0, 47) + "…" : prev}`)));
+      }
+      content.append(
+        err,
+        h("button", { class: "btn block", style: "padding:17px;font-size:17px", onclick: async () => {
+          const res = await send("setCommitment", { text: input.value });
+          if (!res?.ok) { err.textContent = res?.error || "Couldn't save that."; err.classList.remove("hidden"); return; }
+          typing = false;
+          document.body.classList.remove("wide");
+          $("title").classList.remove("one-line");
+          render();
+        } }, "Commit for today"));
+      actions.append(h("p", { class: "small muted" }, `Asked once a day by your ${ruleTitle(rule)} rule. Change it in `,
+        h("a", { href: chrome.runtime.getURL(`src/ui/options.html#rule/${encodeURIComponent(rule.id)}`), style: "color:var(--muted);text-decoration:underline" }, "the rule"), "."));
+      setTimeout(() => input.focus(), 0);
+      return; // no close-tab row: writing it is the way through
     }
   }
 
-  if (info.strictProtecting) {
-    actions.append(h("p", { class: "small muted", style: "text-align:center" }, "Strict Mode is on, so pausing is off until it ends."));
-  } else {
-    actions.append(pauseControl(rule));
-  }
-  actions.append(h("button", { class: "btn quiet block", onclick: closeTab }, "Close this tab"));
+  content.append(commitmentCard(info));
+  actions.append(
+    h("button", { class: "btn secondary block", onclick: closeTab }, "Close this tab"),
+    info.strictProtecting
+      ? h("p", { class: "small muted" }, "Strict Mode is on, so this stays locked.")
+      : h("p", { class: "small muted" }, "Need a break? Pausing is in ", h("a", { href: chrome.runtime.getURL("src/ui/options.html#settings"), style: "color:var(--muted);text-decoration:underline" }, "Settings"), "."));
 }
 
 async function closeTab() {
@@ -92,44 +140,14 @@ async function closeTab() {
   if (tab?.id != null) chrome.tabs.remove(tab.id);
 }
 
-function pauseControl(rule) {
-  const wrap = h("div", { class: "stack" });
-  const btn = h("button", { class: "btn secondary block" }, `Pause for ${PAUSE_MINUTES} minutes`);
-  btn.addEventListener("click", () => {
-    let left = PAUSE_COUNTDOWN;
-    btn.disabled = true;
-    const cancel = h("button", { class: "btn quiet block" }, "Cancel");
-    const label = h("p", { class: "muted small countdown", style: "text-align:center" });
-    const tick = () => { label.textContent = `Pausing in ${left} second${left === 1 ? "" : "s"}… Still want it?`; btn.textContent = `Pausing in ${left}…`; };
-    tick();
-    wrap.append(label, cancel);
-    countdownTimer = setInterval(async () => {
-      left -= 1;
-      if (left > 0) return tick();
-      clearInterval(countdownTimer);
-      await send("pause", { ruleId: rule.id, minutes: PAUSE_MINUTES });
-      location.replace(target);
-    }, 1000);
-    cancel.addEventListener("click", () => {
-      clearInterval(countdownTimer);
-      btn.disabled = false;
-      btn.textContent = `Pause for ${PAUSE_MINUTES} minutes`;
-      label.remove();
-      cancel.remove();
-    });
-  });
-  wrap.append(btn);
-  return wrap;
-}
-
 // Time earned in another tab can unlock this one; re-render when the ledger changes.
 // Only re-render when this site actually opens up, so typing isn't interrupted.
 // remoteLedger is time earned and Complete-to-Unlock progress made on the phone.
 chrome.storage.onChanged.addListener(async (changes, area) => {
-  if (area !== "local" || countdownTimer) return;
+  if (area !== "local" || typing) return;
   if (!(changes.ledger || changes.rules || changes.pauses || changes.commitments || changes.remoteLedger)) return;
   const info = await send("blockInfo", { url: target });
-  if (info?.allowed || changes.rules) render();
+  if (info?.allowed || changes.rules || changes.remoteLedger) render();
 });
 
 // Progress made on the phone should open this page without waiting for the next background

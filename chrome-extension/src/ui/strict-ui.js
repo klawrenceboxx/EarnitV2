@@ -37,48 +37,40 @@ export function strictSummary(strict) {
 export function renderStrictCard(root, state, onChange) {
   const strict = state.strict;
   const now = Date.now();
-  const icon = h("div", { class: "icon-dot", style: "--c: var(--accent)", html: SHIELD });
+  const icon = h("span", { class: "type-icon sm c-strict", html: SHIELD });
+  const row = (title, sub, ...actions) =>
+    h("div", { class: "gr" }, icon, h("span", { class: "grow", style: "font-size:16px" }, title, h("span", { class: "sub" }, sub)), ...actions);
   root.replaceChildren();
 
   if (strict.lifecycle === StrictLifecycle.Inactive) {
-    root.append(
-      h("div", { class: "card stack" },
-        h("div", { class: "row" }, icon, h("div", { class: "grow" }, h("h3", {}, "Strict Mode"), h("p", { class: "small muted" }, "Lock your rules so you can't edit, pause or delete them, and lock Chrome's extensions page so EarnIt can't be switched off."))),
-        h("button", { class: "btn secondary block", onclick: () => openSetup(state, onChange) }, "Turn on Strict Mode"))
-    );
+    root.append(h("div", { class: "group" },
+      row("Strict Mode is off", "Locks your rules and pausing, and Chrome's extensions page, so EarnIt can't be switched off.",
+        h("button", { class: "btn secondary small", onclick: () => openSetup(state, onChange) }, "Turn on"))));
     return;
   }
 
   if (strict.lifecycle === StrictLifecycle.Activating) {
-    root.append(
-      h("div", { class: "card stack status-warn" },
-        h("div", { class: "row" }, icon, h("div", { class: "grow" }, h("h3", {}, `Strict Mode starts in ${countdown(strict.graceEndsAt - now)}`), h("p", { class: "small muted" }, "Last chance to change your mind."))),
-        h("button", { class: "btn quiet block", onclick: () => send("strictCancelActivation").then(onChange) }, "Cancel"))
-    );
+    root.append(h("div", { class: "group" },
+      row(`Strict Mode starts in ${countdown(strict.graceEndsAt - now)}`, "Last chance to change your mind.",
+        h("button", { class: "btn secondary small", onclick: () => send("strictCancelActivation").then(onChange) }, "Cancel"))));
     return;
   }
 
-  const summary = strictSummary(strict);
-  const card = h("div", { class: "card stack status-ok" },
-    h("div", { class: "row" }, icon, h("div", { class: "grow" }, h("h3", {}, "Strict Mode is on"), h("p", { class: "small muted" }, `${summary} Turning it off takes ${label(COUNTDOWN_PRESETS, strict.config.deactivationCountdownMs)}.`))));
-
+  const summary = `${strictSummary(strict)} Turning it off takes ${label(COUNTDOWN_PRESETS, strict.config.deactivationCountdownMs)}.`;
+  const group = h("div", { class: "group" });
   if (strict.lifecycle === StrictLifecycle.Active) {
-    card.append(h("button", { class: "btn quiet block", onclick: () => send("strictBeginDeactivation").then(onChange) }, "Start turning it off"));
+    group.append(row("Strict Mode is on", summary, h("button", { class: "btn secondary small", onclick: () => send("strictBeginDeactivation").then(onChange) }, "Start turning it off")));
   } else if (strict.lifecycle === StrictLifecycle.DeactivationCounting) {
-    card.append(
-      h("p", { class: "big-number", style: "text-align:center" }, countdown(strict.deactivationAvailableAt - now)),
-      h("p", { class: "small muted", style: "text-align:center" }, "You can turn Strict Mode off when this reaches zero."),
-      h("button", { class: "btn block", onclick: () => send("strictKeepOn").then(onChange) }, "Keep Strict Mode on")
-    );
+    group.append(
+      row("Strict Mode is on", `You can turn it off in ${countdown(strict.deactivationAvailableAt - now)}.`,
+        h("button", { class: "btn small", onclick: () => send("strictKeepOn").then(onChange) }, "Keep it on")));
   } else if (strict.lifecycle === StrictLifecycle.DeactivationReady) {
-    card.append(
-      h("p", { class: "small muted" }, "The wait is over. Still want it off?"),
-      h("div", { class: "row" },
-        h("button", { class: "btn grow", onclick: () => send("strictKeepOn").then(onChange) }, "Keep it on"),
-        h("button", { class: "btn danger grow", onclick: () => send("strictConfirmOff").then(onChange) }, "Turn off Strict Mode"))
-    );
+    group.append(
+      row("Strict Mode is on", "The wait is over. Still want it off?",
+        h("button", { class: "btn small", onclick: () => send("strictKeepOn").then(onChange) }, "Keep it on"),
+        h("button", { class: "link-btn danger", style: "margin-left:8px", onclick: () => send("strictConfirmOff").then(onChange) }, "Turn off")));
   }
-  root.append(card);
+  root.append(group);
 }
 
 function openSetup(state, onChange) {
@@ -91,25 +83,25 @@ function openSetup(state, onChange) {
   const renderDuration = () => {
     const isCustom = config.durationType === "Timed" && !DURATION_PRESETS.some((p) => p.ms === config.timedDurationMs);
     durationChips.replaceChildren(
-      ...DURATION_PRESETS.map((p) => h("button", { type: "button", class: "chip", "aria-pressed": String(config.durationType === "Timed" && config.timedDurationMs === p.ms), onclick: () => { config.durationType = "Timed"; config.timedDurationMs = p.ms; customHours.classList.add("hidden"); renderDuration(); } }, p.label)),
-      h("button", { type: "button", class: "chip", "aria-pressed": String(isCustom || !customHours.classList.contains("hidden")), onclick: () => { config.durationType = "Timed"; customHours.classList.remove("hidden"); customHours.focus(); renderDuration(); } }, "Custom"),
-      h("button", { type: "button", class: "chip", "aria-pressed": String(config.durationType === "Indefinite"), onclick: () => { config.durationType = "Indefinite"; customHours.classList.add("hidden"); renderDuration(); } }, "Until I turn it off")
+      ...DURATION_PRESETS.map((p) => h("button", { type: "button", class: "pill-choice sm", "aria-pressed": String(config.durationType === "Timed" && config.timedDurationMs === p.ms), onclick: () => { config.durationType = "Timed"; config.timedDurationMs = p.ms; customHours.classList.add("hidden"); renderDuration(); } }, p.label)),
+      h("button", { type: "button", class: "pill-choice sm", "aria-pressed": String(isCustom || !customHours.classList.contains("hidden")), onclick: () => { config.durationType = "Timed"; customHours.classList.remove("hidden"); customHours.focus(); renderDuration(); } }, "Custom"),
+      h("button", { type: "button", class: "pill-choice sm", "aria-pressed": String(config.durationType === "Indefinite"), onclick: () => { config.durationType = "Indefinite"; customHours.classList.add("hidden"); renderDuration(); } }, "Until I turn it off")
     );
   };
   customHours.addEventListener("input", () => { config.timedDurationMs = Math.max(0, Number(customHours.value) || 0) * 3600_000; });
 
   const countdownChips = h("div", { class: "chips" });
   const renderCountdown = () => countdownChips.replaceChildren(
-    ...COUNTDOWN_PRESETS.map((p) => h("button", { type: "button", class: "chip", "aria-pressed": String(config.deactivationCountdownMs === p.ms), onclick: () => { config.deactivationCountdownMs = p.ms; renderCountdown(); } }, p.label))
+    ...COUNTDOWN_PRESETS.map((p) => h("button", { type: "button", class: "pill-choice sm", "aria-pressed": String(config.deactivationCountdownMs === p.ms), onclick: () => { config.deactivationCountdownMs = p.ms; renderCountdown(); } }, p.label))
   );
   renderDuration();
   renderCountdown();
 
   const incognito = state.incognitoAllowed
-    ? h("p", { class: "small" }, h("span", { class: "badge type-earn" }, "Ready"), " EarnIt also runs in Incognito windows.")
-    : h("div", { class: "card stack status-warn", style: "padding:12px" },
+    ? h("p", { class: "small" }, h("span", { class: "chip c-earn" }, "Ready"), " EarnIt also runs in Incognito windows.")
+    : h("div", { class: "card stack", style: "padding:14px 16px;background:var(--surface)" },
         h("p", { class: "small" }, h("strong", {}, "Do this first: "), "Incognito windows can skip EarnIt. Open ", h("code", {}, "chrome://extensions"), ", click Details on EarnIt, and turn on Allow in Incognito. You can't open that page once Strict Mode starts."),
-        h("button", { type: "button", class: "btn quiet small", onclick: () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }) }, "Open EarnIt's settings"));
+        h("button", { type: "button", class: "btn secondary small", onclick: () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }) }, "Open EarnIt's settings"));
 
   const start = h("button", { type: "button", class: "btn grow", onclick: async () => {
     const res = await send("strictBegin", { config });
@@ -120,13 +112,13 @@ function openSetup(state, onChange) {
 
   dialog.replaceChildren(
     h("div", { class: "stack" },
-      h("h2", {}, "Turn on Strict Mode"),
-      h("p", { class: "muted small" }, "While it's on, rules that are switched on can't be edited, paused, turned off or deleted, and Chrome's extensions page is blocked. You get 30 seconds to cancel after you start."),
+      h("h2", { style: "font-size:26px" }, "Turn on Strict Mode"),
+      h("p", { class: "muted small" }, "While it's on, rules that are switched on can't be edited, paused, turned off or deleted, pausing can only get stricter, and Chrome's extensions page is blocked. You get 30 seconds to cancel after you start."),
       h("div", { class: "field" }, h("span", { class: "muted small", style: "font-weight:600" }, "Keep it on for"), h("div", { style: "margin-top:6px" }, durationChips), customHours),
       h("div", { class: "field" }, h("span", { class: "muted small", style: "font-weight:600" }, "Turning it off early takes"), h("div", { style: "margin-top:6px" }, countdownChips)),
       incognito,
       err,
-      h("div", { class: "row" }, h("button", { type: "button", class: "btn quiet grow", onclick: () => dialog.close() }, "Cancel"), start))
+      h("div", { class: "row" }, h("button", { type: "button", class: "btn secondary grow", onclick: () => dialog.close() }, "Cancel"), start))
   );
   dialog.showModal();
 }

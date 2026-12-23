@@ -59,6 +59,15 @@ export class SupabaseBackend {
     );
   }
 
+  /** Strict Mode signals the phones publish (collection `strict`). Chrome only reads them. */
+  fetchStrict(session) {
+    return this.call(
+      "GET",
+      "/rest/v1/sync_records?select=record_id,payload,updated_at_ms,deleted,platform&collection=eq.strict",
+      { token: session.accessToken }
+    );
+  }
+
   async pushRules(session, records, deviceId, platform) {
     // Tombstones go without a payload so the server keeps the last one; every object in one
     // bulk upsert must carry the same keys, hence two calls.

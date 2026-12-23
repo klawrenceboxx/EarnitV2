@@ -3,7 +3,8 @@
 
 import { makeRule, RuleType, WEB_ID_PREFIX, isWebId, normalizeDomain, localCounters, currentEntry } from "./rules.js";
 
-export const PAYLOAD_VERSION = 1;
+/** Highest version this client reads. Version 2 added `appSites`. */
+export const PAYLOAD_VERSION = 2;
 export const PLATFORM = "web";
 export const RULES = "rules";
 
@@ -29,8 +30,11 @@ export function canonicalText(value) {
  * Not synced: on/off, pauses, the rule's name (device-local, like Android).
  */
 export function ruleToPayload(rule) {
+  const hasAppSites = Object.keys(rule.appSites || {}).length > 0;
   return canonicalize({
-    v: PAYLOAD_VERSION,
+    // Rules without appSites stay at version 1, so clients that haven't updated keep syncing them.
+    v: hasAppSites ? 2 : 1,
+    ...(hasAppSites ? { appSites: rule.appSites } : {}),
     type: rule.type,
     earnApps: [
       ...(rule.phoneApps?.earn || []),
@@ -78,6 +82,7 @@ export function payloadToRule(id, payload, local = null) {
     blockedDomains,
     earnDomains: earnApps.filter((a) => isWebId(a.id)).map((a) => a.id.slice(WEB_ID_PREFIX.length)),
     phoneApps: { earn: earnApps.filter((a) => !isWebId(a.id)), blocked: blockedApps },
+    appSites: Object.fromEntries(Object.entries(payload.appSites || {}).filter(([, site]) => typeof site === "string")),
     rewardSecondsPerProductiveSecond: ratio,
     requirements,
     activeDays: Array.isArray(payload.activeDays) ? payload.activeDays : undefined,

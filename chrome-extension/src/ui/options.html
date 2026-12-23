@@ -3,75 +3,30 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EarnIt · Rules</title>
+  <title>EarnIt</title>
   <link rel="icon" href="../../icons/icon-32.png" />
   <link rel="stylesheet" href="orloj.css" />
   <style>
-    body { padding: 40px 20px 80px; }
-    main { width: min(680px, 100%); margin: 0 auto; }
-    header img { width: 40px; height: 40px; }
-    .req-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; align-items: center; }
-    .window-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    dialog { background: var(--bg); color: var(--text); border: 1px solid var(--outline-strong); border-radius: 22px; padding: 22px; width: min(620px, 94vw); }
-    dialog::backdrop { background: rgba(0,0,0,.6); }
-    .option small { display: block; color: var(--muted); margin-top: 4px; font-size: 12px; }
+    .rule-card { display: flex; align-items: center; gap: 18px; padding: 20px 22px; color: var(--text); }
+    .rule-card:hover { background: var(--surface-raised); color: var(--text); }
+    .sheet-wrap { min-height: calc(100vh - 69px); background: var(--bg-deep); display: flex; justify-content: center; align-items: flex-start; padding: 40px 20px 80px; }
+    .sheet { width: min(720px, 100%); background: var(--bg); border: 1px solid var(--border); border-radius: 24px; padding: 24px 32px 32px; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+    .opt { display: flex; gap: 18px; padding: 21px 23px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); color: var(--text); text-align: left; width: 100%; cursor: pointer; margin-top: 14px; }
+    .opt[aria-pressed="true"] { border: 2px solid var(--accent); padding: 20px 22px; }
+    .site-row .x { width: 32px; height: 32px; border-radius: 999px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+    .site-row .x:hover { color: var(--text); background: var(--surface-raised); }
+    .suggest { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; padding-left: 34px; }
+    .req-mins { width: 76px; text-align: right; }
+    .card input[type="email"], .card input[type="text"] { width: 100%; }
+    .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .site-line { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 8px 0; }
+    @media (max-width: 640px) { .two { grid-template-columns: 1fr; } .topbar { padding: 0 16px; } }
   </style>
 </head>
 <body>
-  <main class="stack">
-    <header class="row between">
-      <div class="row"><img src="../../icons/icon-128.png" alt="" /><div><h1>EarnIt</h1><p class="muted small">Earn your screen time.</p></div></div>
-      <button class="btn" id="new">New rule</button>
-    </header>
-    <section id="welcome" class="card stack hidden">
-      <h2>Welcome to EarnIt</h2>
-      <p class="muted">Distracting sites stay closed until you earn them. Make a rule: choose the sites to gate, then what unlocks them. Time only counts while a tab is in front and your window is focused.</p>
-    </section>
-    <section id="sync"></section>
-    <section id="strict"></section>
-    <section id="list" class="stack"></section>
-    <p class="muted small" id="footer"></p>
-  </main>
-
-  <dialog id="editor">
-    <form method="dialog" class="stack" id="form">
-      <h2 id="editor-title">New rule</h2>
-      <div class="segmented" id="types"></div>
-      <label class="field"><span>Name (optional)</span><input type="text" id="name" placeholder="e.g. Social media" maxlength="60" /></label>
-      <label class="field"><span>Sites to block</span><textarea id="blocked" placeholder="instagram.com, tiktok.com, youtube.com"></textarea></label>
-      <p class="small muted hidden" id="phone-blocked"></p>
-      <div class="chips" id="blocked-presets"></div>
-
-      <div id="earn-section" class="stack">
-        <label class="field"><span>Sites that earn time</span><textarea id="earn" placeholder="duolingo.com, notion.so, docs.google.com"></textarea></label>
-        <div class="chips" id="earn-presets"></div>
-        <p class="small muted hidden" id="phone-earn"></p>
-        <div class="field"><span class="muted small" style="font-weight:600">Exchange rate: 10 min of focus earns…</span>
-          <div class="chips" id="ratios" style="margin-top:6px"></div></div>
-      </div>
-
-      <div id="complete-section" class="stack">
-        <div class="field"><span class="muted small" style="font-weight:600">Do these first each day</span></div>
-        <div id="reqs" class="stack"></div>
-        <button type="button" class="btn quiet small" id="add-req">Add a site</button>
-        <div class="row between"><div><h3>Daily commitment</h3><p class="muted small">Write what you'll get done before anything unlocks.</p></div>
-          <label class="switch"><input type="checkbox" id="commit" /><span></span></label></div>
-      </div>
-
-      <div class="field"><span class="muted small" style="font-weight:600">Days</span><div class="chips" id="days" style="margin-top:6px"></div></div>
-      <div class="row between"><h3>All day</h3><label class="switch"><input type="checkbox" id="allday" checked /><span></span></label></div>
-      <div class="window-row hidden" id="window">
-        <label class="field"><span>From</span><input type="time" id="start" value="09:00" /></label>
-        <label class="field"><span>Until</span><input type="time" id="end" value="17:00" /></label>
-      </div>
-
-      <p class="error hidden" id="error"></p>
-      <div class="row">
-        <button type="button" class="btn quiet grow" id="cancel">Cancel</button>
-        <button type="submit" class="btn grow" id="save">Save rule</button>
-      </div>
-    </form>
-  </dialog>
+  <div id="header"></div>
+  <div id="view"></div>
+  <dialog id="pause-dialog" aria-labelledby="pause-title"></dialog>
   <dialog id="strict-dialog"></dialog>
   <script type="module" src="options.js"></script>
 </body>

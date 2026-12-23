@@ -26,7 +26,15 @@ export function createSync({ withState, backend }) {
   async function run() {
     let report;
     try {
-      report = await pass();
+      try {
+        report = await pass();
+      } catch (e) {
+        // A 401 from a data call usually means the access token went stale (the computer slept,
+        // or its clock drifted). The refresh token is still good, so refresh and try once more
+        // before asking the person to sign in again. Only a failed refresh signs them out.
+        if (!(e instanceof SyncError && e.kind === "unauthorized" && !e.duringRefresh)) throw e;
+        report = await pass({ forceRefresh: true });
+      }
     } catch (e) {
       const kind = e instanceof SyncError ? e.kind : "retryable";
       if (kind === "unauthorized") {
@@ -47,7 +55,7 @@ export function createSync({ withState, backend }) {
     return report;
   }
 
-  async function pass() {
+  async function pass({ forceRefresh = false } = {}) {
     if (!backend.configured) return { outcome: "NotConfigured" };
     let { session, deviceId } = await withState((state) => {
       if (!state.sync.deviceId) {
@@ -58,8 +66,13 @@ export function createSync({ withState, backend }) {
     });
     if (!session) return { outcome: "SignedOut" };
 
-    if (!session.accessToken || session.expiresAt - Date.now() < REFRESH_MARGIN_MS) {
-      session = await backend.refresh(session);
+    if (forceRefresh || !session.accessToken || session.expiresAt - Date.now() < REFRESH_MARGIN_MS) {
+      try {
+        session = await backend.refresh(session);
+      } catch (e) {
+        if (e instanceof SyncError) e.duringRefresh = true;
+        throw e;
+      }
       await withState((state) => {
         state.sync = { ...state.sync, session };
         return { save: ["sync"] };
@@ -87,7 +100,7 @@ export function createSync({ withState, backend }) {
       }
       const localPayloads = Object.fromEntries(state.rules.filter((r) => !unreadable.has(r.id)).map((r) => [r.id, payloadText(r)]));
       const journal = Object.fromEntries(Object.entries(state.sync.journal || {}).filter(([id]) => !unreadable.has(id)));
-      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses)).map((r) => r.id));
+      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses, state.remoteStrict)).map((r) => r.id));
       const plan = planRules({ localPayloads, journal, remote, now: Date.now(), deviceId: state.sync.deviceId, protectedIds });
 
       for (const rec of plan.applyUpserts) {
@@ -129,6 +142,17 @@ export function createSync({ withState, backend }) {
       if (signature) state.sync = { ...state.sync, ledgerSignature: signature };
       return { save: ["remoteLedger", "sync"] };
     });
+    // ---- Strict Mode from the phone ----
+    try {
+      const strictRows = (await backend.fetchStrict(session)) || [];
+      await withState((state) => {
+        state.remoteStrict = Strict.remoteFromRows(strictRows);
+        return { save: ["remoteStrict"] };
+      });
+    } catch (e) {
+      if (e instanceof SyncError && e.kind === "unauthorized") throw e;
+      /* keep the last known state; try again next pass */
+    }
     if (!prunedToday) {
       try {
         await backend.pruneLedger(session, deviceId, todayKey(new Date(Date.now() - 7 * DAY_MS)));

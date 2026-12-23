@@ -63,8 +63,33 @@ export function isProtecting(state) {
 }
 
 /** A rule is locked while Strict Mode protects and the rule is on and not already paused. */
-export function isRuleProtected(state, rule, pauses = {}) {
-  return isProtecting(state) && Boolean(rule?.enabled) && !(rule.id in pauses);
+export function isRuleProtected(state, rule, pauses = {}, remote = null) {
+  return (isProtecting(state) || isRemoteProtecting(remote)) && Boolean(rule?.enabled) && !(rule.id in pauses);
+}
+
+// ---------- Strict Mode from the phone (synced, read-only here) ----------
+// Each phone publishes { v: 1, protecting } as a `strict` record (docs/CLOUD_SYNC.md). While any
+// of them protects, Chrome protects too. Chrome can't switch it off: that happens on the phone.
+
+/** Sums the synced `strict` rows: { protecting, since, platforms }. */
+export function remoteFromRows(rows) {
+  const on = (rows || []).filter(
+    (r) => r && !r.deleted && r.payload && r.payload.v === 1 && r.payload.protecting === true
+  );
+  return {
+    protecting: on.length > 0,
+    since: on.length ? Math.min(...on.map((r) => Number(r.updated_at_ms) || 0)) : null,
+    platforms: [...new Set(on.map((r) => r.platform))].sort(),
+  };
+}
+
+export function isRemoteProtecting(remote) {
+  return Boolean(remote?.protecting);
+}
+
+/** Strict Mode is protecting here, started in Chrome or on the phone. */
+export function isProtectingAnywhere(state, remote) {
+  return isProtecting(state) || isRemoteProtecting(remote);
 }
 
 /** Apply time-based transitions (grace ends, timer expires, countdown finishes). */

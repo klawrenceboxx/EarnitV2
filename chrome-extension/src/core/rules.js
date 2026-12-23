@@ -64,11 +64,19 @@ export function hostFromUrl(url) {
   }
 }
 
+/** Sites that moved to a new address. Either name on a rule covers both. Keep in step with DomainMatcher (Kotlin). */
+const RENAMED_SITES = [
+  ["notion.so", "notion.com"],
+  ["threads.net", "threads.com"],
+  ["twitter.com", "x.com"],
+];
+
 export function domainMatches(ruleDomain, host) {
   const d = normalizeDomain(ruleDomain);
   if (!d || !host) return false;
   const h = host.toLowerCase().replace(/\.$/, "");
-  return h === d || h.endsWith(`.${d}`);
+  const names = RENAMED_SITES.find((s) => s.includes(d)) || [d];
+  return names.some((n) => h === n || h.endsWith(`.${n}`));
 }
 
 export function normalizeDomainList(list) {
@@ -86,7 +94,7 @@ export const WEB_ID_PREFIX = "web:";
  */
 export const APP_WEB_DOMAINS = Object.freeze({
   "com.instagram.android": "instagram.com",
-  "com.instagram.barcelona": "threads.net",
+  "com.instagram.barcelona": "threads.com",
   "com.google.android.youtube": "youtube.com",
   "com.zhiliaoapp.musically": "tiktok.com",
   "com.ss.android.ugc.trill": "tiktok.com",
@@ -105,7 +113,7 @@ export const APP_WEB_DOMAINS = Object.freeze({
   "org.lichess.mobileapp": "lichess.org",
   "com.chess": "chess.com",
   "org.khanacademy.android": "khanacademy.org",
-  "notion.id": "notion.so",
+  "notion.id": "notion.com",
   "com.google.android.apps.docs.editors.docs": "docs.google.com",
   "com.github.android": "github.com",
   "com.leetcode.app": "leetcode.com",
@@ -113,6 +121,24 @@ export const APP_WEB_DOMAINS = Object.freeze({
 
 export function webDomainForApp(appId) {
   return APP_WEB_DOMAINS[appId] || null;
+}
+
+/**
+ * The website that stands in for a phone app on this rule. `appSites` holds the answers given on the
+ * phone to "include the website too?": a domain, or "" for the app only. Without an answer, the
+ * known web version is used.
+ */
+export function siteForApp(appSites, appId) {
+  return Object.hasOwn(appSites || {}, appId) ? appSites[appId] || null : webDomainForApp(appId);
+}
+
+function normalizeAppSites(appSites) {
+  return Object.fromEntries(
+    Object.entries(appSites || {})
+      .map(([id, site]) => [id, site === "" ? "" : normalizeDomain(site)])
+      .filter(([id, site]) => id && site !== null)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+  );
 }
 
 export function isWebId(id) {
@@ -129,13 +155,13 @@ function cleanApps(list) {
 
 /** Sites a rule blocks in Chrome: its own sites plus the web versions of its phone apps. */
 export function effectiveBlockedDomains(rule) {
-  const fromApps = (rule.phoneApps?.blocked || []).map((a) => webDomainForApp(a.id)).filter(Boolean);
+  const fromApps = (rule.phoneApps?.blocked || []).map((a) => siteForApp(rule.appSites, a.id)).filter(Boolean);
   return [...new Set([...rule.blockedDomains, ...fromApps])].sort();
 }
 
 /** Sites that earn time in Chrome: its own sites plus the web versions of its phone earn apps. */
 export function effectiveEarnDomains(rule) {
-  const fromApps = (rule.phoneApps?.earn || []).map((a) => webDomainForApp(a.id)).filter(Boolean);
+  const fromApps = (rule.phoneApps?.earn || []).map((a) => siteForApp(rule.appSites, a.id)).filter(Boolean);
   return [...new Set([...rule.earnDomains, ...fromApps])].sort();
 }
 
@@ -154,6 +180,7 @@ export function newRuleId() {
  *  - requirements    = [{ domain, requiredSeconds }] (Android: { app, requiredSeconds })
  */
 export function makeRule(partial = {}) {
+  const appSites = normalizeAppSites(partial.appSites);
   const rule = {
     id: partial.id || newRuleId(),
     name: partial.name || "",
@@ -167,7 +194,8 @@ export function makeRule(partial = {}) {
     // Phone apps from a synced rule. Chrome can't see them but keeps them so the rule
     // round-trips unchanged, and gates/earns on their web versions (APP_WEB_DOMAINS).
     phoneApps: { earn: cleanApps(partial.phoneApps?.earn), blocked: cleanApps(partial.phoneApps?.blocked) },
-    requirements: normalizeRequirements(partial.requirements),
+    appSites,
+    requirements: normalizeRequirements(partial.requirements, appSites),
     activeDays: [...new Set((partial.activeDays || ALL_DAYS).filter((d) => d >= 1 && d <= 7))].sort(),
     timeWindows: normalizeTimeWindows(partial.timeWindows || [{ startMinute: 0, endMinute: 1440 }]),
     requiresDailyCommitment: Boolean(partial.requiresDailyCommitment) && partial.type === RuleType.CompleteToUnlock,
@@ -182,13 +210,13 @@ export function makeRule(partial = {}) {
  * package name for a phone app. Progress is keyed by that id on every device.
  * A phone-app requirement also counts time on its web version when one is known.
  */
-export function normalizeRequirements(list) {
+export function normalizeRequirements(list, appSites = {}) {
   const seen = new Set();
   return (list || [])
     .map((r) => {
       const requiredSeconds = Math.max(0, Math.round(r.requiredSeconds || 0));
       if (r.id && !isWebId(r.id)) {
-        const domain = normalizeDomain(r.domain) || webDomainForApp(r.id);
+        const domain = siteForApp(appSites, r.id);
         return { id: r.id, name: String(r.name || r.id).slice(0, 80), domain, requiredSeconds };
       }
       const domain = normalizeDomain(r.domain) || normalizeDomain(isWebId(r.id) ? r.id.slice(WEB_ID_PREFIX.length) : null);
