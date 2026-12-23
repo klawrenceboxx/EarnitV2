@@ -2,7 +2,7 @@
 //   #today · #rule/<id> · #new · #new/<type> · #edit/<id> · #settings · #pause/<id>
 import {
   send, h, ICON, favicon, typeIcon, typeClass, statusChip, ruleStatus, ruleSentence, ruleTitle, scheduleLabel,
-  formatBalance, formatLong, formatMinute, totalReward, focusToday, requirementTotals, pageHeader, updateSyncStatus, timeOfDay, RuleType, RULE_TYPE_META,
+  formatBalance, formatLong, formatMinute, totalReward, focusToday, requirementTotals, requirementLeft, isTodos, pageHeader, updateSyncStatus, timeOfDay, RuleType, RULE_TYPE_META,
 } from "./common.js";
 import { ALLOWED_RATIOS, normalizeDomain, effectiveBlockedDomains, effectiveEarnDomains } from "../core/rules.js";
 import { PAUSE_LENGTHS, PAUSE_REASONS, PAUSE_WAIT_CHOICES, PAUSES_PER_DAY_CHOICES } from "../core/pauses.js";
@@ -150,7 +150,7 @@ function renderDetail() {
         return h("div", { style: "margin-top:14px" },
           h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain || r.name),
             done ? h("span", { class: "small", style: "color:var(--earn);font-weight:600;display:inline-flex;gap:4px;align-items:center" }, h("span", { html: ICON.check(16), style: "display:inline-flex" }), "Done")
-                 : h("span", { class: "small muted num" }, `${Math.floor(got / 60)} / ${Math.round(r.requiredSeconds / 60)} min`),
+                 : h("span", { class: "small muted num" }, requirementLeft(r, got)),
             r.domain && !done ? openLink(r.domain) : ""),
           h("div", { class: `bar ${done ? "c-earn" : "c-complete"}`, style: "margin-top:8px;height:8px" }, h("span", { style: `width:${Math.round((got / r.requiredSeconds) * 100)}%` })));
       }));
@@ -364,8 +364,8 @@ function siteList(field, presets, placeholder, phoneApps) {
 function requirementList() {
   return h("div", { class: "group" },
     draft.requirements.map((r, i) => h("div", { class: "gr site-row" }, favicon(r.domain), h("span", { class: "grow" }, r.domain || r.name),
-      h("input", { type: "number", class: "req-mins", min: "1", max: "600", "aria-label": `Minutes on ${r.domain || r.name}`, value: String(Math.round(r.requiredSeconds / 60)), oninput: (e) => (r.requiredSeconds = Math.max(1, Number(e.target.value) || 0) * 60) }),
-      h("span", { class: "muted small" }, "min"),
+      isTodos(r) ? h("span", { class: "muted small" }, "Checked off on your phone") : h("input", { type: "number", class: "req-mins", min: "1", max: "600", "aria-label": `Minutes on ${r.domain || r.name}`, value: String(Math.round(r.requiredSeconds / 60)), oninput: (e) => (r.requiredSeconds = Math.max(1, Number(e.target.value) || 0) * 60) }),
+      isTodos(r) ? "" : h("span", { class: "muted small" }, "min"),
       removeBtn(r.domain || r.name, () => { draft.requirements.splice(i, 1); renderEditor(); }))),
     addRow(null, EARN_PRESETS, "Add a site, like read.amazon.com", (d) => {
       if (!draft.requirements.some((r) => r.domain === d)) draft.requirements.push({ domain: d, requiredSeconds: 15 * 60 });
@@ -377,17 +377,19 @@ function requirementList() {
 
 function renderSettings() {
   if (!settingsRoots) {
-    settingsRoots = { pauses: h("div"), strict: h("div"), sync: h("div"), commit: h("div") };
+    settingsRoots = { pauses: h("div"), research: h("div"), strict: h("div"), sync: h("div"), commit: h("div") };
     const version = chrome.runtime.getManifest().version;
     view.replaceChildren(h("main", { class: "page" },
       h("h1", {}, "Settings"),
       h("p", { class: "section-label" }, "Pauses"), settingsRoots.pauses,
+      h("p", { class: "section-label" }, "Research mode"), settingsRoots.research,
       h("p", { class: "section-label" }, "Strict Mode"), settingsRoots.strict,
       h("p", { class: "section-label" }, "Sync with your phone"), settingsRoots.sync,
       h("p", { class: "section-label" }, "Daily commitment"), settingsRoots.commit,
       h("p", { class: "small muted", style: "margin:24px 4px 0" }, `EarnIt for Chrome ${version}`)));
   }
   renderPauseSettings(settingsRoots.pauses);
+  renderResearchSettings(settingsRoots.research);
   renderStrictCard(settingsRoots.strict, state, refresh);
   renderSyncCard(settingsRoots.sync, state, refresh);
   renderCommitSettings(settingsRoots.commit);
@@ -426,6 +428,20 @@ function renderPauseSettings(root) {
       h("span", { class: "sub" }, s.pausesPerDay == null ? `${state.pausesUsedToday} used today` : `${state.pausesUsedToday} of ${s.pausesPerDay} used today`)),
       seg(PAUSES_PER_DAY_CHOICES, s.pausesPerDay, (c) => (c == null ? "No limit" : String(c)), "pausesPerDay", "Pauses per day")),
     alertRow.childElementCount ? h("div", { class: "gr" }, alertRow) : alertRow));
+}
+
+function renderResearchSettings(root) {
+  const on = state.settings.instagramResearch;
+  const strictOn = state.strictProtecting;
+  const note = !strictOn ? "Search, profiles and single videos stay open. The home feed, Reels and Explore stay locked until you earn them."
+    : on ? "Strict Mode is on. If you turn this off, it can't come back on until Strict Mode ends."
+    : "Strict Mode is on, so this can't be turned on until it ends.";
+  root.replaceChildren(h("div", { class: "group" },
+    h("div", { class: "gr" }, favicon("instagram.com"), h("span", { class: "grow", style: "font-size:16px" }, "Look things up on Instagram", h("span", { class: "sub" }, note)),
+      h("label", { class: "switch" },
+        h("input", { type: "checkbox", "aria-label": "Instagram research mode", checked: on, disabled: strictOn && !on,
+          onchange: async (e) => { await send("saveSettings", { settings: { instagramResearch: e.target.checked } }); refresh(); } }),
+        h("span")))));
 }
 
 function renderCommitSettings(root) {

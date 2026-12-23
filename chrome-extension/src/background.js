@@ -21,6 +21,7 @@ import {
 } from "./core/rules.js";
 import * as Strict from "./core/strict.js";
 import * as Pauses from "./core/pauses.js";
+import * as Research from "./core/research.js";
 import { isValidEmail } from "./core/sync.js";
 import { createSync, emptySyncState } from "./sync/engine.js";
 import { SupabaseBackend, SyncError } from "./sync/supabase.js";
@@ -86,14 +87,59 @@ function pausedIds(state) {
 
 // ---------- Evaluation ----------
 
-function evaluateUrl(state, url, now = new Date()) {
+/** `trail` is the tab's run of Instagram videos, for research mode. */
+function evaluateUrl(state, url, trail, now = new Date()) {
   const host = hostFromUrl(url);
   if (!host) return { host: null, allowed: true };
   const live = state.rules.filter((r) => r.enabled && !state.pauses[r.id]);
   const rs = runtimeStateFor(state.ledger, todayKey(now), state.commitments, state.remoteLedger);
   const result = evaluateHost(live, host, orlojDay(now), minuteOfDay(now), rs);
-  return { host, ...result, runtime: rs };
+  return withResearch(state, url, trail, { host, ...result, runtime: rs });
 }
+
+function isResearching(state, url, trail) {
+  return Pauses.normalizeSettings(state.settings).instagramResearch && Research.isResearchPage(url, trail);
+}
+
+/** Research mode keeps some Instagram pages open while it's locked, and free while Reward Time is running. */
+function withResearch(state, url, trail, result) {
+  if (!isResearching(state, url, trail)) return result;
+  if (!result.allowed && Research.researchCanOpen(result.denials)) {
+    return { ...result, allowed: true, primaryDenial: null, research: true };
+  }
+  return result.spendRule ? { ...result, spendRule: null, research: true } : result;
+}
+
+// Each tab's run of Instagram videos. Kept in session storage because Chrome stops this worker when idle.
+const trails = new Map();
+const trailsLoaded = chrome.storage.session.get("researchTrails").then(({ researchTrails }) => {
+  for (const [id, trail] of Object.entries(researchTrails || {})) trails.set(Number(id), trail);
+});
+
+function saveTrails() {
+  return chrome.storage.session.set({ researchTrails: Object.fromEntries(trails) });
+}
+
+async function trailFor(tabId) {
+  await trailsLoaded;
+  return trails.get(tabId) || Research.emptyTrail();
+}
+
+/** Record that a tab is showing `url`, and return the trail as it stood for judging that page. */
+async function visit(tabId, url) {
+  const before = await trailFor(tabId);
+  const after = Research.followTrail(before, url);
+  if (after !== before) {
+    trails.set(tabId, after);
+    await saveTrails();
+  }
+  return after;
+}
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await trailsLoaded;
+  if (trails.delete(tabId)) await saveTrails();
+});
 
 function blockedUrlFor(url) {
   return `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}`;
@@ -111,6 +157,7 @@ function summarise(state, url, result, now = new Date()) {
     earnHint: result.spendRule ? effectiveEarnDomains(result.spendRule)[0] || null : null,
     host: result.host,
     allowed: result.allowed,
+    research: Boolean(result.research),
     gated: Boolean(result.matchingRules && result.matchingRules.length),
     remainingSeconds: spend,
     reason: result.primaryDenial?.reason || null,
@@ -141,8 +188,9 @@ async function redirectIfBlocked(tabId, url) {
     }
     return;
   }
+  const trail = await visit(tabId, url);
   const verdict = await withState((state) => {
-    const r = evaluateUrl(state, url);
+    const r = evaluateUrl(state, url, trail);
     if (r.allowed) return { result: null };
     const day = todayKey();
     state.blockedAttempts[day] = (state.blockedAttempts[day] || 0) + 1;
@@ -199,7 +247,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 // When rules change, pauses end, or reward runs out elsewhere, re-check every open tab.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.rules || changes.pauses || changes.strict || changes.remoteLedger || changes.remoteStrict) recheckAllTabs();
+  if (changes.rules || changes.pauses || changes.strict || changes.settings || changes.remoteLedger || changes.remoteStrict) recheckAllTabs();
 });
 
 chrome.alarms.create("orloj-recheck", { periodInMinutes: 1 });
@@ -240,18 +288,21 @@ const handlers = {
     const idle = await chrome.idle.queryState(IDLE_SECONDS);
     const host = hostFromUrl(url);
     if (!host) return { allowed: true };
+    const trail = tabId != null ? await visit(tabId, url) : Research.emptyTrail();
     const out = await withState((state) => {
       let earnSeconds = seconds;
       if (idle !== "active") earnSeconds = 0; // away from keyboard: no earning
-      if (idle === "locked") return { result: summarise(state, url, evaluateUrl(state, url)) };
+      if (idle === "locked") return { result: summarise(state, url, evaluateUrl(state, url, trail)) };
       // Idle time still spends reward (e.g. a video playing) but never earns it.
       const result = applyActivity({
         ...ctx(state),
         host,
         seconds,
         earnSeconds,
+        spend: !isResearching(state, url, trail),
       });
-      const enriched = { ...result, host, runtime: runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger) };
+      const runtime = runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger);
+      const enriched = withResearch(state, url, trail, { ...result, host, runtime });
       return { result: summarise(state, url, enriched), save: ["ledger"] };
     });
     if (tabId != null) setBadge(tabId, out.allowed && out.remainingSeconds != null ? "spending" : out.earning ? "earning" : null);
@@ -265,13 +316,17 @@ const handlers = {
     return out;
   },
 
-  async check({ url }) {
-    return withState((state) => ({ result: summarise(state, url, evaluateUrl(state, url)) }));
+  async check({ url, tabId }) {
+    const trail = await trailFor(tabId);
+    return withState((state) => ({ result: summarise(state, url, evaluateUrl(state, url, trail)) }));
   },
 
-  async blockInfo({ url }) {
+  async blockInfo({ url }, sender) {
+    const trail = await trailFor(sender.tab?.id);
     return withState((state) => {
-      const r = evaluateUrl(state, url);
+      const r = evaluateUrl(state, url, trail);
+      const place = Research.instagramPlace(url)?.place || null;
+      const researchOn = Pauses.normalizeSettings(state.settings).instagramResearch;
       const dayKey = todayKey();
       const rules = (r.matchingRules || []).map((rule) => ruleView(state, rule, dayKey));
       return {
@@ -279,6 +334,11 @@ const handlers = {
           host: r.host,
           allowed: r.allowed,
           reason: r.primaryDenial?.reason || null,
+          research: r.allowed ? Boolean(r.research) : null,
+          // What the locked page offers instead, when research mode is on for this Instagram page.
+          lookup: researchOn && place && !r.allowed && Research.researchCanOpen(r.denials)
+            ? { place, pastLimit: Research.isPastLimit(trail, url), from: trail.from }
+            : null,
           primaryRuleId: r.primaryDenial?.rule.id || null,
           rules,
           commitmentToday: state.commitments[dayKey] || null,
@@ -386,6 +446,10 @@ const handlers = {
         const limit = (v) => (v == null ? Infinity : v);
         if (next.pauseWaitSeconds < current.pauseWaitSeconds || limit(next.pausesPerDay) > limit(current.pausesPerDay)) {
           return { result: { ok: false, error: "Strict Mode is on, so pausing can only get stricter until it ends." } };
+        }
+        // Research mode opens part of a locked site, so it can be switched off here but not on.
+        if (next.instagramResearch && !current.instagramResearch) {
+          return { result: { ok: false, error: "Strict Mode is on, so research mode can't be turned on until it ends." } };
         }
       }
       state.settings = next;

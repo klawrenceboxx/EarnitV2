@@ -1,4 +1,4 @@
-import { RULE_TYPE_META, formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RuleType, effectiveBlockedDomains } from "../core/rules.js";
+import { RULE_TYPE_META, formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RuleType, effectiveBlockedDomains, isTodos } from "../core/rules.js";
 
 export function send(type, payload = {}) {
   return chrome.runtime.sendMessage({ type, ...payload });
@@ -135,7 +135,7 @@ export function ruleSentence(rule) {
     case RuleType.EarnRewardTime:
       return `Every 10 min on your earn sites adds ${rule.rewardSecondsPerProductiveSecond} min to ${blockedLabel(rule)}`;
     case RuleType.CompleteToUnlock: {
-      const reqs = rule.requirements.map((r) => `${Math.round(r.requiredSeconds / 60)} min on ${r.domain || r.name}`);
+      const reqs = rule.requirements.map((r) => (isTodos(r) ? "your to-dos" : `${Math.round(r.requiredSeconds / 60)} min on ${r.domain || r.name}`));
       return `${list(reqs)} ${reqs.length > 1 ? "unlock" : "unlocks"} ${blockedLabel(rule)} for the rest of today`;
     }
     case RuleType.ScheduledBlock: {
@@ -146,18 +146,30 @@ export function ruleSentence(rule) {
   return "";
 }
 
+/** What's left of one requirement, in words: minutes for sites and apps, never for to-dos. */
+export function requirementLeft(r, got) {
+  return isTodos(r) ? "On your phone" : `${Math.floor(got / 60)} / ${Math.round(r.requiredSeconds / 60)} min`;
+}
+
+/** Minutes done and needed (to-dos aren't minutes), and how many requirements are done. */
 export function requirementTotals(view) {
   const { rule, snapshot } = view;
   let got = 0;
   let need = 0;
   let done = 0;
+  let todosLeft = false;
   for (const r of rule.requirements) {
     const p = Math.min(r.requiredSeconds, snapshot.requirementProgressSeconds[r.id] || 0);
+    const complete = p >= r.requiredSeconds;
+    if (complete) done += 1;
+    if (isTodos(r)) {
+      todosLeft = !complete;
+      continue;
+    }
     got += p;
     need += r.requiredSeconds;
-    if (p >= r.requiredSeconds) done += 1;
   }
-  return { got, need, done, count: rule.requirements.length };
+  return { got, need, done, count: rule.requirements.length, todosLeft };
 }
 
 /** Status chip for a rule: { text, cls, kind }. */
@@ -175,7 +187,7 @@ export function ruleStatus(view) {
       const t = requirementTotals(view);
       return t.done === t.count
         ? { text: "Unlocked for today", cls: "c-complete", kind: "ok" }
-        : { text: `Locked · ${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min`, cls: "c-complete", kind: "locked" };
+        : { text: `Locked · ${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min${t.todosLeft ? " + to-dos" : ""}`, cls: "c-complete", kind: "locked" };
     }
     case RuleType.ScheduledBlock:
       return { text: lockedUntil(rule), cls: "c-schedule", kind: "locked" };
@@ -202,7 +214,7 @@ export function popupLine(view) {
       text = view.snapshot.remainingRewardSeconds > 0 ? `${formatBalance(view.snapshot.remainingRewardSeconds)} ready` : "Nothing ready yet";
     } else if (view.rule.type === RuleType.CompleteToUnlock && st.kind === "locked") {
       const t = requirementTotals(view);
-      text = `${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min done`;
+      text = `${Math.floor(t.got / 60)} of ${Math.round(t.need / 60)} min done${t.todosLeft ? ", to-dos left" : ""}`;
     }
   }
   return where ? `${text} · ${where}` : text;
@@ -261,4 +273,4 @@ export function updateSyncStatus(sync) {
   el.textContent = ok ? "Synced with your phone" : sync.lastOutcome === "SessionExpired" ? "Sign in again to sync" : "Not synced lately";
 }
 
-export { formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RULE_TYPE_META, RuleType };
+export { formatDuration, formatMinute, ratioLabel, ruleTitle, scheduleLabel, RULE_TYPE_META, RuleType, isTodos };

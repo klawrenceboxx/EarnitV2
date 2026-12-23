@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RuleType, makeRule, applyActivity, currentEntry, snapshot, todayKey, remoteFor, evaluateHost, runtimeStateFor, effectiveBlockedDomains, effectiveEarnDomains, domainMatches } from "../src/core/rules.js";
+import { RuleType, makeRule, applyActivity, currentEntry, snapshot, todayKey, remoteFor, evaluateHost, runtimeStateFor, effectiveBlockedDomains, effectiveEarnDomains, domainMatches, TODOS_ID } from "../src/core/rules.js";
+import { requirementTotals, ruleSentence, ruleStatus } from "../src/ui/common.js";
 import { ruleToPayload, payloadToRule, payloadText, planRules, othersByRule, localLedgerRows, canonicalText, canonicalize } from "../src/core/sync.js";
 import { SupabaseBackend, SyncError } from "../src/sync/supabase.js";
 
@@ -183,4 +184,37 @@ test("renamed sites match under either address", () => {
   assert.ok(domainMatches("notion.so", "app.notion.com"));
   assert.ok(domainMatches("threads.com", "www.threads.net"));
   assert.ok(!domainMatches("notion.so", "notnotion.com"));
+});
+
+test("a phone rule with to-dos stays locked until the phone reports them done", () => {
+  const rule = payloadToRule("r", {
+    v: 1, type: RuleType.CompleteToUnlock, blockedApps: [{ id: "com.instagram.android", name: "Instagram" }],
+    requirements: [{ id: "com.duolingo", name: "Duolingo", seconds: 600 }, { id: TODOS_ID, name: "To-dos", seconds: 60 }],
+  });
+  const now = new Date(2026, 11, 23, 12);
+  const day = todayKey(now);
+  const ledger = {};
+  const allowed = (progress, rowDay = day) => {
+    const remote = othersByRule([{ rule_id: "r", day: rowDay, device_id: "phone", progress }], day, "chrome");
+    return evaluateHost([rule], "instagram.com", 3, 720, runtimeStateFor(ledger, day, {}, remote)).allowed;
+  };
+  assert.equal(allowed({ "com.duolingo": 600 }), false);
+  assert.equal(allowed({ [TODOS_ID]: 60 }), false);
+  assert.equal(allowed({ "com.duolingo": 600, [TODOS_ID]: 60 }, "20261222"), false);
+  // Time in Chrome can finish the app's website, never the to-dos.
+  applyActivity({ rules: [rule], ledger, host: "duolingo.com", seconds: 3600, now });
+  assert.equal(allowed({}), false);
+  assert.equal(allowed({ [TODOS_ID]: 60 }), true);
+  assert.deepEqual(ruleToPayload(rule).requirements.map((r) => [r.id, r.seconds]), [["com.duolingo", 600], [TODOS_ID, 60]]);
+});
+
+test("to-dos are never shown as minutes", () => {
+  const rule = makeRule({
+    type: RuleType.CompleteToUnlock, blockedDomains: ["instagram.com"],
+    requirements: [{ domain: "duolingo.com", requiredSeconds: 600 }, { id: TODOS_ID, name: "To-dos", requiredSeconds: 60 }],
+  });
+  const view = { rule, activeNow: true, snapshot: { requirementProgressSeconds: { "web:duolingo.com": 600 } } };
+  assert.deepEqual(requirementTotals(view), { got: 600, need: 600, done: 1, count: 2, todosLeft: true });
+  assert.equal(ruleStatus(view).text, "Locked · 10 of 10 min + to-dos");
+  assert.match(ruleSentence(rule), /^10 min on duolingo\.com and your to-dos unlock/);
 });

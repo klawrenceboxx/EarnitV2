@@ -1,4 +1,5 @@
-import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals } from "./common.js";
+import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals, requirementLeft, isTodos } from "./common.js";
+import { searchUrl, profileUrl, VIDEOS_IN_A_ROW } from "../core/research.js";
 
 const params = new URLSearchParams(location.search);
 const target = params.get("url") || "";
@@ -19,6 +20,34 @@ function commitmentCard(info) {
     h("p", { style: "margin-top:6px;font-size:19px;line-height:26px;font-weight:600" }, info.commitmentToday.text));
 }
 
+const LOCKED_PLACE = { home: "Your Instagram feed is locked", reels: "Instagram Reels is locked", explore: "Instagram Explore is locked" };
+
+/** Research mode: look someone up from here, without passing through the feed. */
+function lookupCard({ pastLimit, from }) {
+  const input = h("input", { type: "text", "aria-label": "Search Instagram", placeholder: "A topic, or @someone", autocomplete: "off", style: "width:100%" });
+  const err = h("p", { class: "error hidden", role: "alert" });
+  const open = (url, problem) => {
+    if (url) { location.href = url; return; }
+    err.textContent = problem;
+    err.classList.remove("hidden");
+  };
+  const search = () => open(searchUrl(input.value), "Type what you're looking for.");
+  const profile = () => open(profileUrl(input.value), "Type a username, like @duolingo.");
+  input.addEventListener("focus", () => (typing = true));
+  input.addEventListener("blur", () => (typing = false));
+  return h("form", { class: "card", style: "display:flex;flex-direction:column;gap:12px", onsubmit: (e) => {
+    e.preventDefault();
+    if (input.value.trim().startsWith("@")) profile(); else search();
+  } },
+    h("p", { class: "label" }, "Looking something up?"),
+    input,
+    h("div", { class: "row" },
+      h("button", { type: "submit", class: "btn secondary small" }, "Search"),
+      h("button", { type: "button", class: "btn secondary small", onclick: profile }, "Open profile"),
+      pastLimit && from ? h("a", { class: "btn secondary small", href: from }, "Back to where you were") : ""),
+    err);
+}
+
 function windowEnd(rule) {
   const now = new Date();
   const m = now.getHours() * 60 + now.getMinutes();
@@ -36,7 +65,7 @@ async function render() {
   if (!info || info.allowed) {
     $("eyebrow").textContent = host ? `${host} is open` : "";
     $("title").textContent = "You're good to go";
-    $("subtitle").textContent = "You earned it. Enjoy, then get back to it.";
+    $("subtitle").textContent = info?.research ? "Research mode keeps this page open. The feed stays locked." : "You earned it. Enjoy, then get back to it.";
     actions.append(h("a", { class: "btn block", href: target }, `Continue to ${host || "the site"}`));
     return;
   }
@@ -72,9 +101,9 @@ async function render() {
           const got = Math.min(r.requiredSeconds, snapshot.requirementProgressSeconds[r.id] || 0);
           const done = got >= r.requiredSeconds;
           return h("div", { style: "display:flex;flex-direction:column;gap:8px" },
-            h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain ? r.domain : `${r.name} (phone app)`),
+            h("div", { class: "row", style: "gap:10px" }, favicon(r.domain), h("span", { class: "grow" }, r.domain || (isTodos(r) ? r.name : `${r.name} (phone app)`)),
               done ? h("span", { class: "small", style: "color:var(--earn);font-weight:600;display:inline-flex;align-items:center;gap:4px" }, h("span", { html: ICON.check(16), style: "display:inline-flex" }), "Done")
-                   : h("span", { class: "small muted num" }, `${Math.floor(got / 60)} / ${Math.round(r.requiredSeconds / 60)} min`),
+                   : h("span", { class: "small muted num" }, requirementLeft(r, got)),
               r.domain && !done ? h("a", { class: "btn secondary small", href: `https://${r.domain}` }, "Open") : ""),
             h("div", { class: `bar ${done ? "c-earn" : "c-complete"}`, style: "height:8px" }, h("span", { style: `width:${Math.round((got / r.requiredSeconds) * 100)}%` })));
         })));
@@ -127,6 +156,17 @@ async function render() {
     }
   }
 
+  if (info.lookup) {
+    if (info.lookup.pastLimit) {
+      $("eyebrow").textContent = `That's ${VIDEOS_IN_A_ROW} videos in a row`;
+      $("title").textContent = "Pick the next one";
+      $("subtitle").textContent = "Go back to a profile or search and choose what to watch next.";
+    } else {
+      $("eyebrow").textContent = LOCKED_PLACE[info.lookup.place] || "This part of Instagram is locked";
+      $("subtitle").textContent = $("subtitle").textContent.replace(`${host} opens`, "It opens");
+    }
+    content.prepend(lookupCard(info.lookup));
+  }
   content.append(commitmentCard(info));
   actions.append(
     h("button", { class: "btn secondary block", onclick: closeTab }, "Close this tab"),
@@ -145,9 +185,9 @@ async function closeTab() {
 // remoteLedger is time earned and Complete-to-Unlock progress made on the phone.
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local" || typing) return;
-  if (!(changes.ledger || changes.rules || changes.pauses || changes.commitments || changes.remoteLedger)) return;
+  if (!(changes.ledger || changes.rules || changes.pauses || changes.commitments || changes.settings || changes.remoteLedger)) return;
   const info = await send("blockInfo", { url: target });
-  if (info?.allowed || changes.rules || changes.remoteLedger) render();
+  if (info?.allowed || changes.rules || changes.settings || changes.remoteLedger) render();
 });
 
 // Progress made on the phone should open this page without waiting for the next background

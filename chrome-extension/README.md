@@ -39,6 +39,12 @@ your Android phone (Settings → Cloud Sync). Rules and today's earned time are 
   while Strict Mode locks a rule, edits or deletes from the other device don't apply to it.
 - Needs the Supabase URL and publishable key in `src/sync/config.js`. Contract: `docs/CLOUD_SYNC.md`.
 
+**Instagram research mode** (Settings, off by default): while Instagram is locked by an Earn Reward Time or
+Complete to Unlock rule, search, profiles and single videos stay open and don't spend Reward Time. The home
+feed, Reels, Explore, stories and messages stay locked. After 5 videos in a row in one tab, the next has to be
+picked from a profile or search. Scheduled Blocks and an unanswered daily commitment still lock everything.
+It can't be turned on while Strict Mode is on. The setting is per browser and doesn't sync. See `src/core/research.js`.
+
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).
 - Balances reset at midnight and whenever a rule's sites, rate or schedule change (`RewardLedger.signature`).
@@ -58,6 +64,7 @@ Web-specific choices:
 manifest.json          MV3 manifest
 src/core/rules.js      Pure rule engine + ledger (no chrome.* calls; port of the Kotlin logic)
 src/core/strict.js     Pure Strict Mode lifecycle
+src/core/research.js   Pure Instagram research mode: which pages stay open, videos in a row
 src/core/sync.js       Pure sync parts: rule payload codec, merge planner, shared ledger sums
 src/sync/              Supabase client, sync pass, config (URL + publishable key)
 src/background.js      Service worker: state, gating, message API

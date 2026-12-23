@@ -88,6 +88,10 @@ export function normalizeDomainList(list) {
 /** Synced rule entries whose id starts with this are websites; anything else is a phone app id. */
 export const WEB_ID_PREFIX = "web:";
 
+/** The phone's "check off my to-dos" requirement. Only the phone can finish it; it isn't time. */
+export const TODOS_ID = "todo:daily";
+export const isTodos = (requirement) => requirement.id === TODOS_ID;
+
 /**
  * Web equivalents of common Android apps, so a rule made on the phone ("block Instagram",
  * "earn with Duolingo") also works in Chrome without re-entering anything.
@@ -451,6 +455,7 @@ export function applyActivity({
   pausedRuleIds = new Set(),
   commitments = {},
   remoteLedger = null,
+  spend = true, // false on pages that are free to use (Instagram research mode)
 }) {
   const day = orlojDay(now);
   const minute = minuteOfDay(now);
@@ -471,7 +476,7 @@ export function applyActivity({
 
   const state = runtimeStateFor(ledger, dayKey, commitments, remoteLedger);
   let result = evaluateHost(live, host, day, minute, state);
-  if (result.allowed && result.spendRule) {
+  if (spend && result.allowed && result.spendRule) {
     const entry = currentEntry(ledger, result.spendRule, dayKey);
     consumeReward(entry, result.spendRule, seconds, remoteFor(remoteLedger, result.spendRule, dayKey));
     result = evaluateHost(live, host, day, minute, state);
