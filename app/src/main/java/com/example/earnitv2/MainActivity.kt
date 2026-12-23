@@ -644,7 +644,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        BenjaminFranklinNotificationScheduler.rescheduleAccountabilityBlocks(this)
+        PlanTomorrowStore.moveTimeBlocksIn(this)
+        BenjaminFranklinNotificationScheduler.rescheduleTimeBlockEnds(this)
         deepWorkSession = DeepWorkStore.load(this)
         activityResumed = true
         settingsLaunchInProgress = false

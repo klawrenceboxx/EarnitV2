@@ -1,7 +1,6 @@
 package com.kaleel.earnitv2
 
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,11 +60,16 @@ class BenjaminFranklinPlanningTest {
     }
 
     @Test
-    fun nextStartRoundsUpToHalfHourAndStaysWithinToday() {
-        assertEquals(9 * 60, nextPlanningStartMinute(LocalTime.of(9, 0)))
-        assertEquals(9 * 60 + 30, nextPlanningStartMinute(LocalTime.of(9, 1)))
-        assertEquals(23 * 60 + 30, nextPlanningStartMinute(LocalTime.of(23, 59)))
-        assertEquals("12:00 AM", planningTimeLabel(1440))
+    fun timeBlocksBecomeHalfHoursOfThePlan() {
+        val plan = PlanTomorrow.fromTimeBlocks(
+            listOf(
+                block(id = "a", title = "Deep Work", start = 9 * 60, end = 10 * 60 + 10),
+                block(id = "b", title = "Gym", start = 12 * 60 + 15, end = 13 * 60),
+                block(id = "c", title = "Skipped", start = 15 * 60, end = 16 * 60).copy(status = TimeBlockStatus.Skipped),
+                block(id = "d", title = "Late", start = 23 * 60, end = 1440)
+            )
+        )
+        assertEquals(mapOf(18 to "Deep Work", 19 to "Deep Work", 24 to "Gym", 25 to "Gym"), plan)
     }
 
     @Test

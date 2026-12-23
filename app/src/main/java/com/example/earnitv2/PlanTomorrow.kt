@@ -129,6 +129,14 @@ object PlanTomorrow {
         return null
     }
 
+    /** Benjamin Franklin time blocks as a plan. A block takes each half hour it covers at least half of. */
+    internal fun fromTimeBlocks(blocks: List<PlannedTimeBlock>): DayPlan = blocks.filter { it.status != TimeBlockStatus.Skipped }.flatMap { block ->
+        SLOTS.filter { slot ->
+            val start = slot * HALF_HOUR
+            minOf(block.endMinute, start + HALF_HOUR) - maxOf(block.startMinute, start) >= HALF_HOUR / 2
+        }.map { it to cleanActivity(block.title) }
+    }.toMap()
+
     fun toggle(plan: DayPlan, slot: Int, activity: String?): DayPlan = when {
         slot !in SLOTS -> plan
         activity == null || plan[slot] == activity -> plan - slot
@@ -183,6 +191,7 @@ object PlanTomorrowStore {
     private const val HAPPENED_PREFIX = "happened_"
     private const val KEY_ACTIVITIES = "activities"
     private const val KEY_RULES_OFF = "rules_off"
+    private const val KEY_BLOCKS_MOVED = "time_blocks_moved"
 
     fun settings(context: Context): PlanTomorrowSettings {
         val prefs = prefs(context)
@@ -288,6 +297,29 @@ object PlanTomorrowStore {
         prefs(context).edit()
             .putString(KEY_ACTIVITIES, PlanTomorrow.encodeList(activities.distinct().take(PlanTomorrow.MAX_ACTIVITIES)))
             .apply()
+    }
+
+    /**
+     * Once: brings what was planned in Benjamin Franklin Mode here, now that this is the only planner.
+     * Today's blocks become today's plan unless there is one, and block names join the activities.
+     * The original blocks stay stored, and past days still show them in the commitment history.
+     */
+    fun moveTimeBlocksIn(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+        if (prefs(context).getBoolean(KEY_BLOCKS_MOVED, false)) return
+        val today = now.toLocalDate()
+        val blocks = BenjaminFranklinStore.getTimeBlocks(context, today)
+        val names = (BenjaminFranklinStore.getBlockTemplates(context).map { it.title } + blocks.map { it.title })
+            .map(PlanTomorrow::cleanActivity).filter { it.isNotBlank() }
+        if (names.isNotEmpty()) {
+            saveActivities(context, (activities(context) + names).distinctBy { it.lowercase() })
+        }
+        val plan = PlanTomorrow.fromTimeBlocks(blocks)
+        if (plan.isNotEmpty() && draft(context, today).isEmpty() && !savePlan(context, today, plan, now)) {
+            saveDraft(context, today, plan)
+        }
+        blocks.filter { it.status == TimeBlockStatus.Planned }
+            .forEach { BenjaminFranklinNotificationScheduler.cancelTimeBlock(context, it) }
+        prefs(context).edit().putBoolean(KEY_BLOCKS_MOVED, true).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

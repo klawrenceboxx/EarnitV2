@@ -1,10 +1,6 @@
 package com.kaleel.earnitv2
 
-import android.app.NotificationManager
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +36,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -93,30 +88,12 @@ fun BenjaminFranklinDashboard(
     val context = LocalContext.current
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
-    val notificationManager = context.getSystemService(NotificationManager::class.java)
-    val checkNotificationsReady = {
-        val channelReady = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            notificationManager.getNotificationChannel(BenjaminFranklinReceiver.ACCOUNTABILITY_CHANNEL_ID)
-                ?.importance != NotificationManager.IMPORTANCE_NONE
-        notificationManager.areNotificationsEnabled() && channelReady &&
-            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED)
-    }
 
     var todayCommitment by remember { mutableStateOf(BenjaminFranklinStore.today(context)) }
     var monthlyGoal by remember { mutableStateOf(BenjaminFranklinStore.getMonthlyGoal(context, currentMonth)) }
     var weeklyGoal by remember { mutableStateOf(BenjaminFranklinStore.getWeeklyGoal(context, today)) }
-    var todayTimeBlocks by remember { mutableStateOf(BenjaminFranklinStore.getTimeBlocks(context, today)) }
-    var blockTemplates by remember { mutableStateOf(BenjaminFranklinStore.getBlockTemplates(context)) }
-    var notificationsReady by remember { mutableStateOf(checkNotificationsReady()) }
-    var preciseTimingReady by remember {
-        mutableStateOf(BenjaminFranklinNotificationScheduler.canSchedulePreciseInterventions(context))
-    }
     var reminders by remember { mutableStateOf(BenjaminFranklinStore.getReminderPreferences(context)) }
     var goalDialogType by remember { mutableStateOf<GoalDialogType?>(null) }
-    var timeBlockEditorRequest by remember { mutableStateOf<TimeBlockEditorRequest?>(null) }
-    var templateEditorRequest by remember { mutableStateOf<BlockTemplateEditorRequest?>(null) }
     var showReviewDialog by remember { mutableStateOf(false) }
     var showSetCommitmentDialog by remember { mutableStateOf(false) }
     var showMorningTimePicker by remember { mutableStateOf(false) }
@@ -128,11 +105,6 @@ fun BenjaminFranklinDashboard(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 todayCommitment = BenjaminFranklinStore.today(context)
-                todayTimeBlocks = BenjaminFranklinStore.getTimeBlocks(context, today)
-                blockTemplates = BenjaminFranklinStore.getBlockTemplates(context)
-                notificationsReady = checkNotificationsReady()
-                preciseTimingReady = BenjaminFranklinNotificationScheduler
-                    .canSchedulePreciseInterventions(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -270,20 +242,6 @@ fun BenjaminFranklinDashboard(
                         TextButton(onClick = { showReviewDialog = true }) { Text("Review") }
                     }
                 }
-                if (todayTimeBlocks.none { it.commitmentDate == today }) {
-                    OutlinedButton(
-                        onClick = {
-                            timeBlockEditorRequest = TimeBlockEditorRequest(
-                                date = today,
-                                initialTitle = c.commitment,
-                                initialDurationMinutes = c.estimatedMinutes,
-                                initialCommitmentDate = today,
-                                commitmentAvailable = true
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Schedule it") }
-                }
             } else {
                 Text(
                     "No commitment set today.",
@@ -296,64 +254,6 @@ fun BenjaminFranklinDashboard(
                 }
             }
         }
-
-        BfTodayPlanSection(
-            blocks = todayTimeBlocks,
-            templates = blockTemplates,
-            notificationsReady = notificationsReady,
-            preciseTimingReady = preciseTimingReady,
-            onAddBlock = {
-                timeBlockEditorRequest = TimeBlockEditorRequest(
-                    date = today,
-                    commitmentAvailable = todayCommitment != null
-                )
-            },
-            onEditBlock = { block ->
-                timeBlockEditorRequest = TimeBlockEditorRequest(
-                    date = today,
-                    existingBlock = block,
-                    commitmentAvailable = todayCommitment != null
-                )
-            },
-            onUseTemplate = { template ->
-                timeBlockEditorRequest = TimeBlockEditorRequest(
-                    date = today,
-                    initialTitle = template.title,
-                    initialDurationMinutes = template.defaultDurationMinutes,
-                    commitmentAvailable = todayCommitment != null,
-                    initialAccountabilityEnabled = template.accountabilityEnabled,
-                    initialFocusProtectionEnabled = template.focusProtectionEnabled
-                )
-            },
-            onAddTemplate = { templateEditorRequest = BlockTemplateEditorRequest() },
-            onEditTemplate = { template ->
-                templateEditorRequest = BlockTemplateEditorRequest(existingTemplate = template)
-            },
-            onOpenNotificationSettings = {
-                runCatching {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    )
-                }
-            },
-            onRequestPreciseTiming = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    runCatching {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                        )
-                    }
-                }
-            },
-            onCompleteBlock = { block ->
-                PlannedBlockFocusCoordinator.finishBlock(context, block.date, block.id)
-                todayTimeBlocks = BenjaminFranklinStore.getTimeBlocks(context, today)
-            }
-        )
 
         // Streak
         BfStreakCard(streak)
@@ -413,7 +313,6 @@ fun BenjaminFranklinDashboard(
         todayCommitment?.let { c ->
             CommitmentReviewDialog(
                 commitment = c,
-                timeBlocks = todayTimeBlocks,
                 onDismiss = { showReviewDialog = false },
                 onSave = { completed, reflection ->
                     BenjaminFranklinStore.reviewToday(context, completed, reflection)
@@ -463,77 +362,6 @@ fun BenjaminFranklinDashboard(
                     weeklyGoal = null
                 }
                 goalDialogType = null
-            }
-        )
-    }
-
-    timeBlockEditorRequest?.let { request ->
-        TimeBlockEditorDialog(
-            request = request,
-            onDismiss = { timeBlockEditorRequest = null },
-            onSave = { block, saveAsTemplate ->
-                val existing = request.existingBlock
-                val scheduleChanged = existing != null && (
-                    existing.date != block.date ||
-                        existing.startMinute != block.startMinute ||
-                        existing.endMinute != block.endMinute ||
-                        existing.accountabilityEnabled != block.accountabilityEnabled ||
-                        existing.focusProtectionEnabled != block.focusProtectionEnabled
-                    )
-                val blockToSave = if (scheduleChanged && block.status == TimeBlockStatus.Planned) {
-                    block.copy(snoozedUntilMillis = null, lastInterventionAtMillis = null)
-                } else {
-                    block
-                }
-                if (BenjaminFranklinStore.saveTimeBlock(context, blockToSave)) {
-                    if (scheduleChanged) {
-                        BenjaminFranklinReceiver.cancelTimeBlockNotification(context, blockToSave.id)
-                    }
-                    BenjaminFranklinNotificationScheduler.scheduleTimeBlock(context, blockToSave)
-                    todayTimeBlocks = BenjaminFranklinStore.getTimeBlocks(context, today)
-                    if (saveAsTemplate) {
-                        BenjaminFranklinStore.saveBlockTemplate(
-                            context,
-                            BlockTemplate(
-                                id = java.util.UUID.randomUUID().toString(),
-                                title = blockToSave.title,
-                                defaultDurationMinutes = blockToSave.endMinute - blockToSave.startMinute,
-                                accountabilityEnabled = blockToSave.accountabilityEnabled,
-                                createdAtMillis = System.currentTimeMillis(),
-                                focusProtectionEnabled = blockToSave.focusProtectionEnabled
-                            )
-                        )
-                        blockTemplates = BenjaminFranklinStore.getBlockTemplates(context)
-                    }
-                    timeBlockEditorRequest = null
-                }
-            },
-            onDelete = { block ->
-                if (block.status == TimeBlockStatus.Active) {
-                    PlannedBlockFocusCoordinator.finishBlock(context, block.date, block.id)
-                }
-                BenjaminFranklinNotificationScheduler.cancelTimeBlock(context, block)
-                BenjaminFranklinStore.deleteTimeBlock(context, block.date, block.id)
-                todayTimeBlocks = BenjaminFranklinStore.getTimeBlocks(context, today)
-                timeBlockEditorRequest = null
-            }
-        )
-    }
-
-    templateEditorRequest?.let { request ->
-        BlockTemplateEditorDialog(
-            request = request,
-            onDismiss = { templateEditorRequest = null },
-            onSave = { template ->
-                if (BenjaminFranklinStore.saveBlockTemplate(context, template)) {
-                    blockTemplates = BenjaminFranklinStore.getBlockTemplates(context)
-                    templateEditorRequest = null
-                }
-            },
-            onDelete = { template ->
-                BenjaminFranklinStore.deleteBlockTemplate(context, template.id)
-                blockTemplates = BenjaminFranklinStore.getBlockTemplates(context)
-                templateEditorRequest = null
             }
         )
     }
@@ -840,7 +668,6 @@ fun BenjaminFranklinHistoryScreen(
 @Composable
 fun CommitmentReviewDialog(
     commitment: DailyCommitment,
-    timeBlocks: List<PlannedTimeBlock> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (completed: Boolean, reflection: String?) -> Unit
 ) {
@@ -859,13 +686,6 @@ fun CommitmentReviewDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     FilterChip(selected = completed, onClick = { completed = true }, label = { Text("Completed") }, modifier = Modifier.weight(1f))
                     FilterChip(selected = !completed, onClick = { completed = false }, label = { Text("Missed") }, modifier = Modifier.weight(1f))
-                }
-                if (timeBlocks.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
-                    Text("Today's plan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    timeBlocks.sortedWith(timeBlockComparator).forEach { block ->
-                        BfBlockOutcomeRow(block)
-                    }
                 }
                 OutlinedTextField(
                     value = reflection,

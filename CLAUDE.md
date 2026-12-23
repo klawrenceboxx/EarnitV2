@@ -199,7 +199,9 @@ All paths relative to `app/src/main/java/com/kaleel/earnitv2/` unless noted.
 The service blocks by the window really in front (`planLockRunnable`), not by event package. An overdue plan never asks for
 more half hours than its day has left, settings can't change while it locks, and a settings change after a deadline only
 counts from the next one (`armedAtMillis`). Today can be planned too while it has half hours left and nothing is overdue
-(`canPlanToday`): it has no minimum and never counts as tomorrow's plan. Half hours that are over can't be filled (`openSlots`). Plans stay on the device and are separate from Benjamin Franklin time blocks.
+(`canPlanToday`): it has no minimum and never counts as tomorrow's plan. Half hours that are over can't be filled (`openSlots`). Plans stay on the device.
+This is the only place to plan a day: the time blocks in Benjamin Franklin Mode can no longer be created. `moveTimeBlocksIn` carries
+existing ones over once; the commitment history still shows old ones, and `PlannedBlockFocusCoordinator` only ends one already running.
 
 **To-dos** (an optional requirement on Complete to Unlock rules)
 

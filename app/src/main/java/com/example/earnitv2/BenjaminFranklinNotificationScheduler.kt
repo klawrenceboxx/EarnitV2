@@ -17,7 +17,7 @@ object BenjaminFranklinNotificationScheduler {
         val prefs = BenjaminFranklinStore.getReminderPreferences(context)
         if (prefs.morningEnabled) scheduleMorning(context, prefs) else cancelMorning(context)
         if (prefs.eveningEnabled) scheduleEvening(context, prefs) else cancelEvening(context)
-        rescheduleAccountabilityBlocks(context)
+        rescheduleTimeBlockEnds(context)
         PlanTomorrowReminder.reschedule(context)
     }
 
@@ -100,9 +100,8 @@ object BenjaminFranklinNotificationScheduler {
         BenjaminFranklinReceiver.cancelTimeBlockEndNotification(context, block.id)
     }
 
-    fun rescheduleAccountabilityBlocks(context: Context) {
-        BenjaminFranklinStore.accountabilityTimeBlocksFrom(context, LocalDate.now())
-            .forEach { scheduleTimeBlock(context, it) }
+    /** Time blocks can no longer be planned; only one that was already running still gets its end check-in. */
+    fun rescheduleTimeBlockEnds(context: Context) {
         BenjaminFranklinStore.activeTimeBlocksFrom(context, LocalDate.now())
             .forEach { scheduleTimeBlockEnd(context, it) }
     }
