@@ -418,7 +418,7 @@ function renderPauseSettings(root) {
   root.replaceChildren(h("div", { class: "group" },
     h("div", { class: "gr", style: "flex-direction:column;align-items:flex-start;gap:4px" },
       h("strong", { style: "font-size:16px" }, "Pause a rule"),
-      h("span", { class: "muted", style: "font-size:14px" }, strictOn ? "Strict Mode is on, so rules can't be paused until it ends." : "Opens that rule's sites for a while. You'll pick a reason and wait first, so it's a choice, not a reflex.")),
+      h("span", { class: "muted", style: "font-size:14px" }, strictOn ? (state.strictFromPhone ? "Strict Mode is on from your phone, so rules can't be paused until you turn it off there." : "Strict Mode is on, so rules can't be paused until it ends.") : "Opens that rule's sites for a while. You'll pick a reason and wait first, so it's a choice, not a reflex.")),
     ...(rows.length ? rows : [h("div", { class: "gr muted" }, "No rules yet.")]),
     h("div", { class: "gr" }, h("span", { class: "grow", style: "font-size:16px" }, "Wait before a pause starts"),
       seg(PAUSE_WAIT_CHOICES, s.pauseWaitSeconds, (c) => (c < 60 ? `${c} s` : "1 min"), "pauseWaitSeconds", "Wait before a pause")),

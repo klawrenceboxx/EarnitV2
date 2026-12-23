@@ -131,7 +131,7 @@ async function render() {
   actions.append(
     h("button", { class: "btn secondary block", onclick: closeTab }, "Close this tab"),
     info.strictProtecting
-      ? h("p", { class: "small muted" }, "Strict Mode is on, so this stays locked.")
+      ? h("p", { class: "small muted" }, info.strictFromPhone ? "Strict Mode is on from your phone, so this stays locked." : "Strict Mode is on, so this stays locked.")
       : h("p", { class: "small muted" }, "Need a break? Pausing is in ", h("a", { href: chrome.runtime.getURL("src/ui/options.html#settings"), style: "color:var(--muted);text-decoration:underline" }, "Settings"), "."));
 }
 
