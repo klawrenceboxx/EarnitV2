@@ -46,6 +46,15 @@
             android:theme="@style/Theme.EarnitV2" />
 
         <activity
+            android:name=".EveningCheckInActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EarnitV2" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
@@ -66,6 +75,8 @@
             <intent-filter>
                 <action android:name="com.kaleel.earnitv2.BF_MORNING_REMINDER" />
                 <action android:name="com.kaleel.earnitv2.BF_EVENING_REMINDER" />
+                <action android:name="com.kaleel.earnitv2.BF_CHECK_IN_DONE" />
+                <action android:name="com.kaleel.earnitv2.BF_CHECK_IN_MISSED" />
                 <action android:name="com.kaleel.earnitv2.BF_SNOOZE_MORNING" />
                 <action android:name="com.kaleel.earnitv2.BF_TIME_BLOCK_DUE" />
                 <action android:name="com.kaleel.earnitv2.BF_START_TIME_BLOCK" />

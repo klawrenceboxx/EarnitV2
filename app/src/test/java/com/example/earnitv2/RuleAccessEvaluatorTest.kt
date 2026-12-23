@@ -73,6 +73,23 @@ class RuleAccessEvaluatorTest {
     }
 
     @Test
+    fun completeToUnlock_eveningCheckInBlocksOnlyRulesThatNeedACommitment() {
+        val state = RuleAccessEvaluator.RuleRuntimeState(
+            requirementProgressSeconds = mapOf("duo" to 10 * 60L, "kindle" to 30 * 60L),
+            hasDailyCommitment = true,
+            eveningCheckInDue = true
+        )
+        val withCommitment = completeRule().copy(requiresDailyCommitment = true)
+
+        assertEquals(
+            RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+            RuleAccessEvaluator.evaluateRule(withCommitment, 1, 10 * 60, state)?.reason
+        )
+        assertNull(RuleAccessEvaluator.evaluateRule(withCommitment, 1, 10 * 60, state.copy(eveningCheckInDue = false)))
+        assertNull(RuleAccessEvaluator.evaluateRule(completeRule(), 1, 10 * 60, state))
+    }
+
+    @Test
     fun completeToUnlock_dailyCommitmentDoesNotChangeRulesWithoutTheSetting() {
         val denial = RuleAccessEvaluator.evaluateRule(
             rule = completeRule(),

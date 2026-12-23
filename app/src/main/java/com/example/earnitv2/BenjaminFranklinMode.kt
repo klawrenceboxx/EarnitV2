@@ -24,7 +24,7 @@ data class BfReminderPreferences(
     val morningEnabled: Boolean = false,
     val morningHour: Int = 8,
     val morningMinute: Int = 0,
-    val eveningEnabled: Boolean = false,
+    val eveningEnabled: Boolean = true,
     val eveningHour: Int = 20,
     val eveningMinute: Int = 0
 )
@@ -76,11 +76,30 @@ data class BlockTemplate(
     val focusProtectionEnabled: Boolean = false
 )
 
+/**
+ * A commitment made after the check-in time is not asked about that evening: it was only just set.
+ */
+internal fun isEveningCheckInDue(
+    commitment: DailyCommitment,
+    preferences: BfReminderPreferences,
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): Boolean {
+    if (!preferences.eveningEnabled || commitment.completionStatus != CompletionStatus.Pending) return false
+    if (commitment.date != now.toLocalDate()) return false
+    val checkIn = commitment.date.atTime(preferences.eveningHour, preferences.eveningMinute)
+    val checkInMillis = checkIn.atZone(zoneId).toInstant().toEpochMilli()
+    return !now.isBefore(checkIn) && commitment.createdAtMillis < checkInMillis
+}
+
 object BenjaminFranklinStore {
     private const val PREFS = "benjamin_franklin_mode"
     private const val PREFIX = "commitment_"
     private const val TIME_BLOCK_PREFIX = "time_blocks_"
     private const val BLOCK_TEMPLATES_KEY = "block_templates"
+    // Replaces "reminder_evening_enabled", which was stored as false for anyone who had only changed
+    // the morning reminder, so it can't tell "turned off" from "never chosen".
+    private const val EVENING_CHECK_IN_ENABLED_KEY = "evening_check_in_enabled"
     private const val SEPARATOR = "\u001F"
     private const val RECORD_SEPARATOR = "\u001E"
 
@@ -304,10 +323,22 @@ object BenjaminFranklinStore {
             createdAtMillis = System.currentTimeMillis()
         )
         save(context, record)
+        val reminders = getReminderPreferences(context)
+        if (reminders.eveningEnabled) BenjaminFranklinNotificationScheduler.scheduleEvening(context, reminders)
     }
 
-    fun reviewToday(context: Context, completed: Boolean, reflection: String?) {
-        val current = today(context) ?: return
+    /** Today's commitment when the evening check-in is on, its time has passed, and it is unanswered. */
+    fun checkInDue(context: Context, now: LocalDateTime = LocalDateTime.now()): DailyCommitment? =
+        get(context, now.toLocalDate())
+            ?.takeIf { isEveningCheckInDue(it, getReminderPreferences(context), now) }
+
+    fun reviewToday(context: Context, completed: Boolean, reflection: String?) =
+        review(context, LocalDate.now(), completed, reflection)
+
+    /** Takes the date so a check-in answered after midnight is saved to the day it asked about. */
+    fun review(context: Context, date: LocalDate, completed: Boolean, reflection: String?) {
+        val current = get(context, date) ?: return
+        BenjaminFranklinReceiver.cancelEveningNotification(context)
         save(context, current.copy(
             completionStatus = if (completed) CompletionStatus.Completed else CompletionStatus.Missed,
             reflection = reflection?.trim()?.takeIf { it.isNotBlank() },
@@ -321,7 +352,7 @@ object BenjaminFranklinStore {
             morningEnabled = prefs.getBoolean("reminder_morning_enabled", false),
             morningHour = prefs.getInt("reminder_morning_hour", 8),
             morningMinute = prefs.getInt("reminder_morning_minute", 0),
-            eveningEnabled = prefs.getBoolean("reminder_evening_enabled", false),
+            eveningEnabled = prefs.getBoolean(EVENING_CHECK_IN_ENABLED_KEY, true),
             eveningHour = prefs.getInt("reminder_evening_hour", 20),
             eveningMinute = prefs.getInt("reminder_evening_minute", 0)
         )
@@ -332,7 +363,7 @@ object BenjaminFranklinStore {
             .putBoolean("reminder_morning_enabled", prefs.morningEnabled)
             .putInt("reminder_morning_hour", prefs.morningHour)
             .putInt("reminder_morning_minute", prefs.morningMinute)
-            .putBoolean("reminder_evening_enabled", prefs.eveningEnabled)
+            .putBoolean(EVENING_CHECK_IN_ENABLED_KEY, prefs.eveningEnabled)
             .putInt("reminder_evening_hour", prefs.eveningHour)
             .putInt("reminder_evening_minute", prefs.eveningMinute)
             .apply()

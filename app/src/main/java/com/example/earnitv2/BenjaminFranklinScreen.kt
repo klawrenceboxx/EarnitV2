@@ -151,8 +151,13 @@ fun BenjaminFranklinDashboard(
             BenjaminFranklinNotificationScheduler.rescheduleAll(context)
             reminders = pending
         } else {
-            // Permission denied — revert the optimistic switch state
-            reminders = BenjaminFranklinStore.getReminderPreferences(context)
+            // Permission denied: revert the optimistic switch state. The evening check-in still
+            // works without notifications, because it also asks on the block screen.
+            val allowed = BenjaminFranklinStore.getReminderPreferences(context)
+                .copy(eveningEnabled = pending.eveningEnabled)
+            BenjaminFranklinStore.saveReminderPreferences(context, allowed)
+            BenjaminFranklinNotificationScheduler.rescheduleAll(context)
+            reminders = allowed
         }
     }
     val applyReminderToggle: (BfReminderPreferences, Boolean) -> Unit = { updated, isEnabling ->
@@ -372,8 +377,8 @@ fun BenjaminFranklinDashboard(
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
             BfReminderRow(
-                label = "Evening review",
-                subtitle = "Reflect and mark your commitment complete or missed",
+                label = "Evening check-in",
+                subtitle = "Asks if you did what you said. Rules that need a commitment stay locked until you answer.",
                 enabled = reminders.eveningEnabled,
                 time = bfTimeLabel(reminders.eveningHour, reminders.eveningMinute),
                 onToggle = { enabled ->
