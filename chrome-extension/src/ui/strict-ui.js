@@ -37,10 +37,18 @@ export function strictSummary(strict) {
 export function renderStrictCard(root, state, onChange) {
   const strict = state.strict;
   const now = Date.now();
-  const icon = h("span", { class: "type-icon sm c-strict", html: SHIELD });
   const row = (title, sub, ...actions) =>
-    h("div", { class: "gr" }, icon, h("span", { class: "grow", style: "font-size:16px" }, title, h("span", { class: "sub" }, sub)), ...actions);
+    h("div", { class: "gr" }, h("span", { class: "type-icon sm c-strict", html: SHIELD }), h("span", { class: "grow", style: "font-size:16px" }, title, h("span", { class: "sub" }, sub)), ...actions);
   root.replaceChildren();
+
+  // Strict Mode switched on from the phone: it locks Chrome too, and only the phone can turn it off.
+  const phoneRow = state.strictFromPhone
+    ? row("Strict Mode is on from your phone", "Your rules and pausing are locked here too. Turn it off on your phone.")
+    : null;
+  if (phoneRow && strict.lifecycle === StrictLifecycle.Inactive) {
+    root.append(h("div", { class: "group" }, phoneRow));
+    return;
+  }
 
   if (strict.lifecycle === StrictLifecycle.Inactive) {
     root.append(h("div", { class: "group" },
@@ -52,7 +60,8 @@ export function renderStrictCard(root, state, onChange) {
   if (strict.lifecycle === StrictLifecycle.Activating) {
     root.append(h("div", { class: "group" },
       row(`Strict Mode starts in ${countdown(strict.graceEndsAt - now)}`, "Last chance to change your mind.",
-        h("button", { class: "btn secondary small", onclick: () => send("strictCancelActivation").then(onChange) }, "Cancel"))));
+        h("button", { class: "btn secondary small", onclick: () => send("strictCancelActivation").then(onChange) }, "Cancel")),
+      ...(phoneRow ? [phoneRow] : [])));
     return;
   }
 
@@ -70,6 +79,7 @@ export function renderStrictCard(root, state, onChange) {
         h("button", { class: "btn small", onclick: () => send("strictKeepOn").then(onChange) }, "Keep it on"),
         h("button", { class: "link-btn danger", style: "margin-left:8px", onclick: () => send("strictConfirmOff").then(onChange) }, "Turn off")));
   }
+  if (phoneRow) group.append(phoneRow);
   root.append(group);
 }
 

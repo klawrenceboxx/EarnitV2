@@ -44,7 +44,7 @@ async function render() {
       h("div", { class: "row", style: "align-items:baseline;gap:10px;margin-top:4px" },
         h("span", { class: "num", style: "font-size:46px;line-height:52px;font-weight:700" }, formatBalance(balance)),
         h("span", { class: "small muted" }, "ready to spend")),
-      h("p", { class: "small muted", style: "margin-top:4px" }, state.strictProtecting ? "Strict Mode is on." : "Earned today. Unused time resets at midnight.")));
+      h("p", { class: "small muted", style: "margin-top:4px" }, state.strictProtecting ? (state.strictFromPhone ? "Strict Mode is on from your phone." : "Strict Mode is on.") : "Earned today. Unused time resets at midnight.")));
 
   // This site
   const site = $("site");
