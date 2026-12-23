@@ -121,6 +121,12 @@ internal class CloudSyncStore(context: Context) {
         prefs.edit().putString(KEY_LEDGER_SIGNATURE, signature).commit()
     }
 
+    fun lastStrictSignature(): String? = prefs.getString(KEY_STRICT_SIGNATURE, null)
+
+    fun saveStrictSignature(signature: String) {
+        prefs.edit().putString(KEY_STRICT_SIGNATURE, signature).commit()
+    }
+
     fun lastLedgerPruneDay(): String? = prefs.getString(KEY_LEDGER_PRUNE_DAY, null)
 
     fun saveLedgerPruneDay(day: String) {
@@ -148,6 +154,7 @@ internal class CloudSyncStore(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_LAST_OUTCOME = "last_outcome"
+        private const val KEY_STRICT_SIGNATURE = "strict_signature"
         private const val KEY_LEDGER_SIGNATURE = "ledger_signature"
         private const val KEY_LEDGER_PRUNE_DAY = "ledger_prune_day"
     }
@@ -163,6 +170,8 @@ internal class CloudSyncEngine(
     private val store: CloudSyncStore = CloudSyncStore(context),
     /** True while Strict Mode forbids weakening Rules; remote edits and deletes are held back. */
     private val strictModeProtecting: () -> Boolean,
+    /** Strict Mode state to publish for other devices; null when it can't be read (nothing is sent). */
+    private val strictModeSignal: () -> Boolean? = { null },
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
     fun sync(): CloudSyncReport {
@@ -248,6 +257,9 @@ internal class CloudSyncEngine(
             is CloudResult.Retryable -> return CloudSyncReport(CloudSyncOutcome.Offline, message = ledger.message)
             is CloudResult.Rejected -> return CloudSyncReport(CloudSyncOutcome.Failed, message = ledger.message)
         }
+        // Strict Mode: publish this phone's state so Chrome turns it on too. A failure here never
+        // fails the sync (an older server without the `strict` collection rejects it).
+        if (publishStrictSignal(session) == CloudResult.Unauthorized) return STALE_ACCESS_TOKEN
         return CloudSyncReport(
             outcome = CloudSyncOutcome.Synced,
             pulled = plan.applyUpserts.size + plan.applyDeletes.size,
@@ -312,6 +324,27 @@ internal class CloudSyncEngine(
             if (backend.pruneLedger(session, deviceId, weekAgo) is CloudResult.Ok) store.saveLedgerPruneDay(day)
         }
         return CloudResult.Ok(Unit)
+    }
+
+    private fun publishStrictSignal(session: CloudSession): CloudResult<Unit> {
+        val protecting = strictModeSignal() ?: return CloudResult.Ok(Unit)
+        val deviceId = store.deviceId()
+        val payload = StrictSignal.payload(protecting)
+        // Sent when it changes, and once a day so the server copy never goes missing for long.
+        val signature = "${session.userId}|${todayLedgerDay()}|$payload"
+        if (signature == store.lastStrictSignature()) return CloudResult.Ok(Unit)
+        val record = SyncRecord(
+            collection = SyncCollections.STRICT,
+            recordId = StrictSignal.recordId(deviceId),
+            payloadJson = payload,
+            updatedAtMillis = nowMillis(),
+            deleted = false,
+            deviceId = deviceId,
+            platform = SyncCollections.PLATFORM_ANDROID
+        )
+        val pushed = backend.push(session, listOf(record))
+        if (pushed is CloudResult.Ok) store.saveStrictSignature(signature)
+        return pushed
     }
 
     private fun expired(): CloudSyncReport {

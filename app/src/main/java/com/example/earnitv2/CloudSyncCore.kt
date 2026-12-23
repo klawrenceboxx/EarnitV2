@@ -225,6 +225,8 @@ internal data class SyncRecord(
 
 internal object SyncCollections {
     const val RULES = "rules"
+    /** One record per phone: whether its Strict Mode is protecting. Chrome mirrors it. */
+    const val STRICT = "strict"
     const val PLATFORM_ANDROID = "android"
 
     /**
@@ -566,4 +568,15 @@ internal object LedgerSync {
             progressSeconds = progress
         )
     }
+}
+
+
+/** The `strict` record a phone publishes ({ "protecting": true, "v": 1 }), see docs/CLOUD_SYNC.md. */
+internal object StrictSignal {
+    const val VERSION = 1
+
+    fun payload(protecting: Boolean): String =
+        SyncJson.encode(SyncJson.canonicalize(mapOf("protecting" to protecting, "v" to VERSION)))
+
+    fun recordId(deviceId: String): String = "android:$deviceId"
 }

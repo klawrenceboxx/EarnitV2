@@ -271,4 +271,13 @@ class CloudSyncCoreTest {
         assertNotEquals(SyncPlanner.contentHash("abc"), SyncPlanner.contentHash("abd"))
         assertEquals(64, SyncPlanner.contentHash("abc").length)
     }
+
+    @Test
+    fun strictSignalIsTheCanonicalPayloadChromeReads() {
+        // Chrome's remoteFromRows accepts exactly { protecting: true|false, v: 1 }.
+        assertEquals("{\"protecting\":true,\"v\":1}", StrictSignal.payload(true))
+        assertEquals("{\"protecting\":false,\"v\":1}", StrictSignal.payload(false))
+        assertEquals("android:abc", StrictSignal.recordId("abc"))
+        assertEquals("strict", SyncCollections.STRICT)
+    }
 }

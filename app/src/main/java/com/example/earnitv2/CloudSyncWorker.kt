@@ -25,7 +25,8 @@ internal object CloudSync {
         return CloudSyncEngine(
             context = appContext,
             backend = backend(),
-            strictModeProtecting = { strictModeProtecting(appContext) }
+            strictModeProtecting = { strictModeProtecting(appContext) },
+            strictModeSignal = { runCatching { readStrictModeProtecting(appContext) }.getOrNull() }
         )
     }
 
@@ -87,6 +88,10 @@ internal object CloudSync {
      * it does: holding a remote change back is always the safe direction.
      */
     private fun strictModeProtecting(context: Context): Boolean = runCatching {
+        readStrictModeProtecting(context)
+    }.getOrDefault(true)
+
+    private fun readStrictModeProtecting(context: Context): Boolean {
         val global = GlobalStrictModeStore(SharedPreferencesStrictModeFoundationPersistence(context))
             .globalConfiguration()
             ?.protectsLessRestrictiveChanges() == true
@@ -94,8 +99,8 @@ internal object CloudSync {
             .state()
             .lifecycleState
             .isStrictModeProtecting()
-        global || legacy
-    }.getOrDefault(true)
+        return global || legacy
+    }
 }
 
 class CloudSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

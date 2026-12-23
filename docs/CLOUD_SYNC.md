@@ -103,6 +103,15 @@ Clients delete their own rows older than seven days once a day.
 - A client ignores a payload whose `v` is higher than it understands and does not overwrite it. Any change to this shape must bump `v`.
 - Content is compared as canonical JSON (object keys sorted), because Postgres `jsonb` does not preserve key order. Each client normalises remote payloads through its own codec before comparing, so harmless differences (array order) never cause a ping-pong.
 
+## Strict Mode (`strict` collection)
+
+Each phone publishes one `sync_records` row: `collection = 'strict'`, `record_id = 'android:<device id>'`,
+payload `{ "protecting": true|false, "v": 1 }`. It is pushed when it changes and once a day.
+Chrome reads every `strict` row on each sync; while any non-deleted v1 row says `protecting`, Chrome
+treats Strict Mode as on (rules locked, pauses only stricter, chrome://extensions guarded). Chrome
+never writes these rows and can't switch it off: turning Strict Mode off on the phone does. Chrome
+keeps the last known state while offline or signed out, so signing out doesn't lift it.
+
 ## Merge rules (Rules)
 
 One pass (`CloudSyncEngine.sync` / `src/sync/engine.js`):
@@ -137,7 +146,7 @@ A Rule pulled from the server arrives switched on; on Android the free-plan acti
   balance on two devices inside that minute can overspend it slightly; the balance never goes below zero.
 - Clocks: last-writer-wins for Rules trusts each device's clock.
 - Changing a Rule's terms resets that device's own balance for the day (as before); other devices' rows for the day still count.
-- Strict Mode itself is not synced yet.
+- Strict Mode syncs one way, phone to Chrome (below). Chrome's own Strict Mode stays local.
 - The daily commitment ("What will you get done today?") is per device, so a Complete-to-Unlock
   Rule that requires it asks on each device.
 - There is no in-app account deletion yet. Deleting the user in Supabase Auth cascades to their rows.
