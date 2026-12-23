@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="plan_widget_background">#FF1A1210</color>
+    <color name="plan_widget_current">#FF4A2B26</color>
+    <color name="plan_widget_text">#FFF6ECE6</color>
+    <color name="plan_widget_muted">#FFB8A79D</color>
+    <color name="plan_widget_accent">#FFFFB4A6</color>
+    <string name="plan_widget_name">Today\'s plan</string>
+    <string name="plan_widget_description">Your whole day, with what you should be doing now.</string>
+</resources>

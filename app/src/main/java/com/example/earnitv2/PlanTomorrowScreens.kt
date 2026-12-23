@@ -72,7 +72,7 @@ private val ACTIVITY_COLORS = listOf(
     Color(0xFF332B40) to Color(0xFFD3C2F2)
 )
 
-private fun activityColors(activities: List<String>, activity: String): Pair<Color, Color> {
+internal fun activityColors(activities: List<String>, activity: String): Pair<Color, Color> {
     val index = activities.indexOf(activity).takeIf { it >= 0 } ?: (activity.hashCode() and Int.MAX_VALUE)
     return ACTIVITY_COLORS[index % ACTIVITY_COLORS.size]
 }
@@ -341,7 +341,7 @@ private fun HalfHourRow(slot: Int, plan: DayPlan, activities: List<String>, onTa
 }
 
 @Composable
-private fun ActivityChip(label: String, fill: Color, text: Color, selected: Boolean, modifier: Modifier) {
+internal fun ActivityChip(label: String, fill: Color, text: Color, selected: Boolean, modifier: Modifier) {
     val border = when {
         selected -> MaterialTheme.colorScheme.onSurface
         fill == Color.Transparent -> MaterialTheme.colorScheme.outline
@@ -506,6 +506,10 @@ internal fun PlanTomorrowSettingsScreen(blockingReady: Boolean, onBack: () -> Un
                 color = muted
             )
         }
+        SecondaryPillButton(
+            text = "See today's plan",
+            onClick = { context.startActivity(PlanDayActivity.intent(context)) }
+        )
         SecondaryPillButton(
             text = "Open the planner",
             onClick = { context.startActivity(PlanTomorrowActivity.planIntent(context)) }

@@ -191,6 +191,9 @@ All paths relative to `app/src/main/java/com/kaleel/earnitv2/` unless noted.
 | `PlanLockAllowedApps.kt` | Apps that "Block everything" never covers (phone, messages, clock, maps, home, settings, keyboards) | `PlanLockAllowedApps` |
 | `PlanTomorrowActivity.kt` | Full lock screen, planner and saved screen | `PlanTomorrowActivity` |
 | `PlanTomorrowScreens.kt` | Planner, lock and settings composables | `PlannerScreen`, `PlanLockScreen`, `PlanTomorrowSettingsScreen` |
+| `PlanReview.kt` | Pure comparison of a plan with the day, and which half hours an app took over (10+ minutes in an app a Rule blocks) | `PlanReview`, `PlanReviews` |
+| `PlanDayActivity.kt`, `PlanDayScreen.kt` | The plan beside what happened, today and 6 days back | `PlanDayActivity`, `PlanDayScreen` |
+| `PlanWidget.kt` | Home screen widget (alarm request code 103); `PlanWidget.refresh()` after anything that changes a plan | `PlanWidget`, `PlanWidgetState`, `PlanWidgetRows` |
 | `PlanTomorrowReminder.kt` | Heads-up, deadline and nudge alarm (request code 102, notification 4202) | `PlanTomorrowReminder`, `PlanTomorrowReceiver` |
 
 The service blocks by the window really in front (`planLockRunnable`), not by event package. An overdue plan never asks for
@@ -259,7 +262,7 @@ enum class RuleType { EarnRewardTime, CompleteToUnlock, ScheduledBlock }
 | `earnit_setup` | Onboarding: `onboarding_seen`, `onboarding_step`, `onboarding_replay_active` |
 | `feedback_identity` | `installation_id` UUID (shared by PostHog and feedback diagnostics) |
 | `feedback_crash_marker` | Pending crash diagnostics from previous session (consumed once on next launch) |
-| `plan_tomorrow` | Plan My Tomorrow settings, saved plans (`plan_<date>`), drafts (`draft_<date>`), activity list, Rules opted out |
+| `plan_tomorrow` | Plan My Tomorrow settings, saved plans (`plan_<date>`), drafts (`draft_<date>`), what the person marked as happened (`happened_<date>`), activity list, Rules opted out |
 | `daily_todos` | Today's to-dos and whether they were finished |
 | `earnit_cloud_sync` | Cloud Sync session tokens, per-Rule sync journal, device id. Excluded from Android backup |
 | `earnit_remote_ledger` | Other devices' earned/spent seconds and requirement progress for today (`RemoteLedgerStore`), added into `RewardLedger.snapshot`/`completionProgress` |

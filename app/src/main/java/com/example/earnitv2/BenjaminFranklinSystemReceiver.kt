@@ -9,6 +9,7 @@ class BenjaminFranklinSystemReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action in SUPPORTED_ACTIONS) {
             BenjaminFranklinNotificationScheduler.rescheduleAll(context)
+            PlanWidget.refresh(context)
         }
     }
 

@@ -28,6 +28,9 @@ data class OverduePlan(val target: LocalDate, val dueAt: LocalDateTime, val requ
 /** Half-hour slots by index: 0 is 00:00, 47 is 23:30. */
 typealias DayPlan = Map<Int, String>
 
+/** Half hours in a row with the same activity. [end] is the first slot after it. */
+data class PlanSegment(val start: Int, val end: Int, val activity: String)
+
 /** All rules about when a plan is due and what counts as done. No Android in here, so it can be tested directly. */
 object PlanTomorrow {
     const val HALF_HOUR = 30
@@ -113,6 +116,16 @@ object PlanTomorrow {
         else -> plan + (slot to activity)
     }
 
+    fun segments(plan: DayPlan): List<PlanSegment> =
+        plan.toSortedMap().entries.fold(emptyList()) { done, (slot, activity) ->
+            val last = done.lastOrNull()
+            if (last != null && last.end == slot && last.activity == activity) {
+                done.dropLast(1) + last.copy(end = slot + 1)
+            } else {
+                done + PlanSegment(slot, slot + 1, activity)
+            }
+        }
+
     fun cleanActivity(value: String): String =
         value.trim().replace(Regex("\\s+"), " ").take(MAX_ACTIVITY_LENGTH).trim()
 
@@ -148,6 +161,7 @@ object PlanTomorrowStore {
     private const val PREFS = "plan_tomorrow"
     private const val PLAN_PREFIX = "plan_"
     private const val DRAFT_PREFIX = "draft_"
+    private const val HAPPENED_PREFIX = "happened_"
     private const val KEY_ACTIVITIES = "activities"
     private const val KEY_RULES_OFF = "rules_off"
 
@@ -179,6 +193,7 @@ object PlanTomorrowStore {
             .putLong("armed_at", now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
             .commit()
         PlanTomorrowReminder.reschedule(context)
+        PlanWidget.refresh(context)
         return true
     }
 
@@ -225,7 +240,16 @@ object PlanTomorrowStore {
             .commit()
         PlanTomorrowReminder.cancelNotification(context)
         PlanTomorrowReminder.reschedule(context)
+        PlanWidget.refresh(context)
         return true
+    }
+
+    /** What the person marked for each half hour. Phone time is read from the phone, not stored here. */
+    fun happened(context: Context, date: LocalDate): DayPlan =
+        PlanTomorrow.decodePlan(prefs(context).getString(HAPPENED_PREFIX + date, null))
+
+    fun saveHappened(context: Context, date: LocalDate, happened: DayPlan) {
+        prefs(context).edit().putString(HAPPENED_PREFIX + date, PlanTomorrow.encodePlan(happened)).apply()
     }
 
     /** What the planner opens with: the unfinished draft, or the plan already saved. */

@@ -83,6 +83,15 @@
             android:theme="@style/Theme.EarnitV2" />
 
         <activity
+            android:name=".PlanDayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.kaleel.earnitv2.planday"
+            android:theme="@style/Theme.EarnitV2" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
@@ -116,6 +125,24 @@
         <receiver
             android:name=".PlanTomorrowReceiver"
             android:exported="false" />
+
+        <!-- The launcher binds the widget through the system, so its receiver must be exported. -->
+        <receiver
+            android:name=".PlanWidget"
+            android:exported="true"
+            android:label="@string/plan_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".PlanWidgetRows"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <!-- System lifecycle broadcasts must reach an exported receiver. It only reschedules
              app-owned alarms from persisted data; interactive alarm actions stay non-exported. -->

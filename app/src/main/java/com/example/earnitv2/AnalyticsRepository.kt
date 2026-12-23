@@ -67,6 +67,12 @@ class AnalyticsRepository(private val context: Context) {
         return (reward.associateWith { AnalyticsClassification.Reward } + earn.associateWith { AnalyticsClassification.Earn })
     }
 
+    /** Foreground stretches between two moments, or none without Usage Access. */
+    internal fun foregroundSlices(start: Long, end: Long): List<UsageSlice> {
+        val manager = context.getSystemService(UsageStatsManager::class.java) ?: return emptyList()
+        return runCatching { queryForegroundSlices(manager, start, end) }.getOrDefault(emptyList())
+    }
+
     private fun appName(packageName: String): String = runCatching {
         val info = context.packageManager.getApplicationInfo(packageName, 0)
         context.packageManager.getApplicationLabel(info).toString()
