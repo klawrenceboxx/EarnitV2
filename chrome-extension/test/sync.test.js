@@ -78,6 +78,38 @@ test("time earned on the phone can be spent in Chrome", () => {
   assert.deepEqual(mine.rules, {});
 });
 
+test("Complete to Unlock: phone progress and Chrome progress add up to unlock", () => {
+  // A phone rule: 10 min of Lichess unlocks Instagram. 6 min done on the phone, 4 on lichess.org.
+  const rule = payloadToRule("c1", {
+    ...ANDROID_PAYLOAD,
+    type: "CompleteToUnlock",
+    earnApps: [],
+    requirements: [{ id: "org.lichess.mobileV2", name: "Lichess", seconds: 600 }],
+  });
+  const ledger = {};
+  const phone = (seconds) => othersByRule([{ rule_id: "c1", day: DAY, device_id: "phone", issued_seconds: 0, consumed_seconds: 0, progress: { "org.lichess.mobileV2": seconds } }], DAY, "chrome");
+  let r = applyActivity({ rules: [rule], ledger, host: "instagram.com", seconds: 1, now: MON_10AM, remoteLedger: phone(360) });
+  assert.equal(r.allowed, false);
+  applyActivity({ rules: [rule], ledger, host: "lichess.org", seconds: 240, now: MON_10AM, remoteLedger: phone(360) });
+  r = applyActivity({ rules: [rule], ledger, host: "instagram.com", seconds: 1, now: MON_10AM, remoteLedger: phone(360) });
+  assert.ok(r.allowed);
+  // Chrome sends its share keyed by the phone's id, so the phone adds it to its own 6 min.
+  const [row] = localLedgerRows([rule], ledger, DAY, "chrome", 5);
+  assert.deepEqual(row.progress, { "org.lichess.mobileV2": 240 });
+  // All 10 min done on the phone unlocks Chrome with no time on lichess.org.
+  const fresh = {};
+  r = applyActivity({ rules: [rule], ledger: fresh, host: "instagram.com", seconds: 1, now: MON_10AM, remoteLedger: phone(600) });
+  assert.ok(r.allowed);
+});
+
+test("Complete to Unlock: a site requirement made in Chrome counts on the phone through the ledger", () => {
+  const rule = makeRule({ id: "c2", type: RuleType.CompleteToUnlock, blockedDomains: ["youtube.com"], requirements: [{ domain: "leetcode.com", requiredSeconds: 600 }] });
+  const ledger = {};
+  applyActivity({ rules: [rule], ledger, host: "leetcode.com", seconds: 600, now: MON_10AM });
+  const [row] = localLedgerRows([rule], ledger, DAY, "chrome", 5);
+  assert.deepEqual(row.progress, { "web:leetcode.com": 600 });
+});
+
 test("local ledger rows carry only this browser's counters", () => {
   const rule = payloadToRule("r1", ANDROID_PAYLOAD);
   const ledger = {};

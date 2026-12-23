@@ -48,9 +48,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.kaleel.earnitv2.ui.theme.EarnitV2Theme
 import com.kaleel.earnitv2.ui.theme.WarmInk
 import java.util.Calendar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class BlockedActivity : ComponentActivity() {
     private var ruleId by mutableStateOf<String?>(null)
@@ -71,6 +79,7 @@ class BlockedActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(WarmInk.toArgb())
         )
         updateRuleFromIntent(intent)
+        refreshFromOtherDevicesWhileVisible()
         setContent {
             EarnitV2Theme(darkTheme = true, dynamicColor = false) {
                 BackHandler(onBack = ::returnHome)
@@ -113,22 +122,73 @@ class BlockedActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateRuleFromIntent(intent)
-        val domain = blockedDomain
-        if (domain != null) {
-            val calendar = Calendar.getInstance()
-            val result = RuleAccessEvaluator.evaluateDomain(
-                EarnItRuleStore.getRules(this), domain, when (calendar.get(Calendar.DAY_OF_WEEK)) {
-                    Calendar.MONDAY -> 1; Calendar.TUESDAY -> 2; Calendar.WEDNESDAY -> 3
-                    Calendar.THURSDAY -> 4; Calendar.FRIDAY -> 5; Calendar.SATURDAY -> 6; else -> 7
-                },
-                calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-            ) { rule -> RuleAccessEvaluator.RuleRuntimeState(
+        if (blockedDomain != null && currentAccess()?.allowed == true) returnToChrome()
+    }
+
+    /** Re-evaluates what this screen is blocking against the latest local and synced state. */
+    private fun currentAccess(): RuleAccessEvaluator.Result? {
+        val calendar = Calendar.getInstance()
+        val day = when (calendar.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> 1; Calendar.TUESDAY -> 2; Calendar.WEDNESDAY -> 3
+            Calendar.THURSDAY -> 4; Calendar.FRIDAY -> 5; Calendar.SATURDAY -> 6; else -> 7
+        }
+        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        val rules = EarnItRuleStore.getRules(this)
+        val runtimeState = { rule: EarnItRuleStore.Rule ->
+            RuleAccessEvaluator.RuleRuntimeState(
                 RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                 RewardLedger.completionProgress(this, rule),
                 BenjaminFranklinStore.today(this) != null
-            ) }
-            if (result.allowed) returnToChrome()
+            )
         }
+        val domain = blockedDomain
+        val packageName = blockedPackage
+        return when {
+            domain != null -> RuleAccessEvaluator.evaluateDomain(rules, domain, day, minute, runtimeState)
+            packageName != null -> RuleAccessEvaluator.evaluate(rules, packageName, day, minute, runtimeState)
+            else -> null
+        }
+    }
+
+    /**
+     * Complete-to-Unlock progress and Reward Time can be made on another device (the Chrome
+     * extension). While this screen is waiting on them, pull the shared ledger now and every
+     * 30 seconds instead of waiting for the next background sync, and get out of the way as soon
+     * as the app or site is allowed.
+     */
+    private fun refreshFromOtherDevicesWhileVisible() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    if (blockedReason in REASONS_OTHER_DEVICES_CAN_CLEAR) {
+                        val synced = withContext(Dispatchers.IO) { CloudSync.syncForWaitingScreen(applicationContext) }
+                        if (synced) recheckAfterSync()
+                    }
+                    delay(OTHER_DEVICE_REFRESH_MILLIS)
+                }
+            }
+        }
+    }
+
+    private fun recheckAfterSync() {
+        if (isFinishing) return
+        val access = currentAccess() ?: return
+        if (!access.allowed) {
+            updateRuleFromIntent(intent) // show the combined progress
+            return
+        }
+        if (blockedDomain != null) {
+            returnToChrome()
+            return
+        }
+        val launch = blockedPackage?.let { packageManager.getLaunchIntentForPackage(it) }
+        if (launch == null) {
+            updateRuleFromIntent(intent)
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launch)
+        finish()
     }
 
     private fun updateRuleFromIntent(intent: Intent?) {
@@ -218,6 +278,12 @@ class BlockedActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val OTHER_DEVICE_REFRESH_MILLIS = 30_000L
+        private val REASONS_OTHER_DEVICES_CAN_CLEAR = setOf(
+            RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete,
+            RuleAccessEvaluator.DenialReason.OutOfRewardTime
+        )
+
         const val EXTRA_RULE_ID = "com.kaleel.earnitv2.extra.RULE_ID"
         const val EXTRA_BLOCKED_APP_NAME = "com.kaleel.earnitv2.extra.BLOCKED_APP_NAME"
         const val EXTRA_BLOCKED_PACKAGE = "com.kaleel.earnitv2.extra.BLOCKED_PACKAGE"
