@@ -38,6 +38,8 @@ class EarnItAccessibilityService : AccessibilityService() {
     private val countedWebsite = CountedWebsiteSession(maxGapMillis = 3 * COUNTED_WEBSITE_TICK_MILLIS)
     private var browserRetryCount = 0
     private var foregroundRecheckCount = 0
+    private var planLockCheckPending = false
+    private var planLockNoWindowCount = 0
 
     // Registered dynamically in onServiceConnected; ACTION_USER_PRESENT cannot be declared
     // in the manifest on API 26+ (not in the implicit-broadcast exemption list).
@@ -45,6 +47,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent?) {
             if (intent?.action == Intent.ACTION_USER_PRESENT) {
                 UnlockMilestoneStore.onUnlock(context)
+                schedulePlanLockCheck()
             }
         }
     }
@@ -112,6 +115,36 @@ class EarnItAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Covers whatever is on screen while a missed plan blocks everything. It looks at the window that
+     * is really in front rather than at the event that woke it, so a late event from another app can't
+     * cover a call or the planner. It keeps checking until something that is allowed is in front.
+     */
+    private val planLockRunnable = object : Runnable {
+        override fun run() {
+            planLockCheckPending = false
+            if (!PlanTomorrowStore.blocksEverything(this@EarnItAccessibilityService)) return
+            if (!getSystemService(PowerManager::class.java).isInteractive) return
+            val inFront = rootInActiveWindow?.packageName?.toString()
+            if (inFront == null) {
+                planLockNoWindowCount += 1
+                if (planLockNoWindowCount <= MAX_PLAN_LOCK_NO_WINDOW) schedulePlanLockCheck(PLAN_LOCK_RETRY_MILLIS)
+                return
+            }
+            planLockNoWindowCount = 0
+            if (inFront in PlanLockAllowedApps.packages(this@EarnItAccessibilityService)) return
+            if (PlanLockAllowedApps.inCall(this@EarnItAccessibilityService)) {
+                schedulePlanLockCheck(PLAN_LOCK_IN_CALL_MILLIS)
+                return
+            }
+            stopActiveBlockedUsage()
+            cancelPendingWebsiteBlock()
+            clearBrowserObservation()
+            startActivity(PlanTomorrowActivity.lockIntent(this@EarnItAccessibilityService))
+            schedulePlanLockCheck(PLAN_LOCK_RETRY_MILLIS)
+        }
+    }
+
     /** Reading a page sends no events, so time on an included website is counted on a timer. */
     private val countedWebsiteRunnable = object : Runnable {
         override fun run() {
@@ -176,6 +209,28 @@ class EarnItAccessibilityService : AccessibilityService() {
             )
             unlockReceiverRegistered = true
         }
+        PlanTomorrowReminder.onPlanOverdue = { handler.post(::lockCurrentAppForMissedPlan) }
+        schedulePlanLockCheck()
+    }
+
+    /** At the deadline: an app that is already open sends no window change to react to. */
+    private fun lockCurrentAppForMissedPlan() {
+        if (PlanTomorrowStore.blocksEverything(this)) {
+            schedulePlanLockCheck()
+            return
+        }
+        val inFront = rootInActiveWindow?.packageName?.toString() ?: return
+        when {
+            isEarnItPackage(inFront, packageName) -> Unit
+            browserPageObserver.isSupportedBrowser(inFront) -> foregroundWindowRecheckRunnable.run()
+            else -> handleForegroundApp(EarnItRuleStore.getRules(this), inFront)
+        }
+    }
+
+    private fun schedulePlanLockCheck(delayMillis: Long = PLAN_LOCK_DELAY_MILLIS) {
+        if (planLockCheckPending) return
+        planLockCheckPending = true
+        handler.postDelayed(planLockRunnable, delayMillis)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -197,6 +252,12 @@ class EarnItAccessibilityService : AccessibilityService() {
         val eventAtMillis = System.currentTimeMillis()
         val rules = EarnItRuleStore.getRules(this)
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) CloudSync.nudge(this)
+        if (PlanTomorrowStore.blocksEverything(this)) {
+            planLockNoWindowCount = 0
+            schedulePlanLockCheck()
+            // Everything else waits for the plan; the apps that stay open still follow their own Rules.
+            if (foregroundPackage !in PlanLockAllowedApps.packages(this)) return
+        }
         if (browserPageObserver.isSupportedBrowser(foregroundPackage)) {
             val activeRootPackage = rootInActiveWindow?.packageName?.toString()
             if (activeBrowserPackage == null && activeRootPackage != foregroundPackage &&
@@ -293,6 +354,8 @@ class EarnItAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        PlanTomorrowReminder.onPlanOverdue = null
+        handler.removeCallbacks(planLockRunnable)
         handler.removeCallbacks(foregroundWindowRecheckRunnable)
         handler.removeCallbacks(websiteRedirectRetryRunnable)
         pendingWebsiteBlock = null
@@ -322,7 +385,8 @@ class EarnItAccessibilityService : AccessibilityService() {
                     remainingRewardSeconds = RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                     requirementProgressSeconds = RewardLedger.completionProgress(this, rule),
                     hasDailyCommitment = BenjaminFranklinStore.today(this) != null,
-                    eveningCheckInDue = BenjaminFranklinStore.checkInDue(this) != null
+                    eveningCheckInDue = BenjaminFranklinStore.checkInDue(this) != null,
+                    planTomorrowMissing = PlanTomorrowStore.locksRule(this, rule, foregroundPackage)
                 )
             }
         )
@@ -343,7 +407,8 @@ class EarnItAccessibilityService : AccessibilityService() {
                     remainingRewardSeconds = RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                     requirementProgressSeconds = RewardLedger.completionProgress(this, rule),
                     hasDailyCommitment = BenjaminFranklinStore.today(this) != null,
-                    eveningCheckInDue = BenjaminFranklinStore.checkInDue(this) != null
+                    eveningCheckInDue = BenjaminFranklinStore.checkInDue(this) != null,
+                    planTomorrowMissing = PlanTomorrowStore.locksRule(this, rule, packageName = null)
                 )
             }
         )
@@ -351,6 +416,10 @@ class EarnItAccessibilityService : AccessibilityService() {
 
     /** Website matches take precedence over a separately protected Chrome app to avoid double charging. */
     private fun handleBrowserForeground(rules: List<EarnItRuleStore.Rule>, browserPackage: String) {
+        if (PlanTomorrowStore.blocksEverything(this)) {
+            schedulePlanLockCheck()
+            return
+        }
         val root = rootInActiveWindow
         if (root?.packageName?.toString() == browserPackage &&
             browserPageObserver.isPlaceholderVisible(browserPackage, root) &&
@@ -851,6 +920,10 @@ class EarnItAccessibilityService : AccessibilityService() {
         const val MAX_WEBSITE_REDIRECT_ATTEMPTS = 10
         const val WEBSITE_REDIRECT_GUARD_MILLIS = 2_500L
         const val COUNTED_WEBSITE_TICK_MILLIS = 5_000L
+        const val PLAN_LOCK_DELAY_MILLIS = 150L
+        const val PLAN_LOCK_RETRY_MILLIS = 1_000L
+        const val PLAN_LOCK_IN_CALL_MILLIS = 5_000L
+        const val MAX_PLAN_LOCK_NO_WINDOW = 10
         val SUPPORTED_EVENT_TYPES = setOf(
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,

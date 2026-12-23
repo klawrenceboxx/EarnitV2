@@ -35,7 +35,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -279,6 +283,15 @@ internal fun EarnItSettings(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val cloudSyncOn = remember { CloudSyncStore(context).signedInEmail() != null }
+    var planTomorrowOpen by rememberSaveable { mutableStateOf(false) }
+    if (planTomorrowOpen) {
+        PlanTomorrowSettingsScreen(
+            blockingReady = permissionState.appBlockingStatus == EarnItPermissionStatus.Granted,
+            onBack = { planTomorrowOpen = false },
+            modifier = modifier
+        )
+        return
+    }
     val strictOn = strictModeState.lifecycleState != StrictModeLifecycleState.Inactive
     Column(
         modifier = modifier
@@ -355,6 +368,15 @@ internal fun EarnItSettings(
                 leading = { GlyphTile("B", AmberAccent) },
                 title = "Benjamin Franklin Mode",
                 onClick = onOpenBenjaminFranklin
+            )
+            SettingsDivider()
+            val planOn = PlanTomorrowStore.settings(context).enabled
+            SettingsRow(
+                leading = { GlyphTile("P", MaterialTheme.colorScheme.primary) },
+                title = "Plan My Tomorrow",
+                trailingText = if (planOn) "On" else "Off",
+                trailingColor = if (planOn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { planTomorrowOpen = true }
             )
             SettingsDivider()
             SettingsRow(

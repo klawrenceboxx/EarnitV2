@@ -103,8 +103,14 @@ class BlockedActivity : ComponentActivity() {
                         blockedPackage = blockedPackage,
                         onAnswer = { completed, reflection ->
                             BenjaminFranklinStore.review(this, checkIn.date, completed, reflection)
-                            continueAfterCheckIn()
+                            if (PlanTomorrowActivity.openAfterCheckIn(this)) finish() else continueAfterCheckIn()
                         },
+                        onNotNow = ::returnHome
+                    )
+                } else if (blockedReason == RuleAccessEvaluator.DenialReason.PlanTomorrowMissing) {
+                    PlanLockScreen(
+                        state = PlanLockUiState.from(this, blockedAppName),
+                        onPlan = { startActivity(PlanTomorrowActivity.planIntent(this)) },
                         onNotNow = ::returnHome
                     )
                 } else BlockedScreen(
@@ -139,6 +145,12 @@ class BlockedActivity : ComponentActivity() {
             continueAfterCheckIn() // answered from the notification, or the day ended
             return
         }
+        if (blockedReason == RuleAccessEvaluator.DenialReason.PlanTomorrowMissing &&
+            PlanTomorrowStore.lockingPlan(this) == null
+        ) {
+            continueAfterCheckIn() // the plan is done
+            return
+        }
         if (blockedDomain != null && currentAccess()?.allowed == true) returnToChrome()
     }
 
@@ -169,7 +181,8 @@ class BlockedActivity : ComponentActivity() {
                 RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                 RewardLedger.completionProgress(this, rule),
                 BenjaminFranklinStore.today(this) != null,
-                BenjaminFranklinStore.checkInDue(this) != null
+                BenjaminFranklinStore.checkInDue(this) != null,
+                PlanTomorrowStore.locksRule(this, rule, blockedPackage.takeIf { blockedDomain == null })
             )
         }
         val domain = blockedDomain
@@ -368,6 +381,11 @@ fun blockedScreenPresentation(reason: RuleAccessEvaluator.DenialReason): Blocked
             title = "Evening check-in",
             sectionTitle = null
         )
+        RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> BlockedScreenPresentation(
+            ruleType = EarnItRuleStore.RuleType.CompleteToUnlock,
+            title = "Plan your day first",
+            sectionTitle = null
+        )
         RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> BlockedScreenPresentation(
             ruleType = EarnItRuleStore.RuleType.ScheduledBlock,
             title = "Blocked by schedule",
@@ -561,7 +579,8 @@ fun BlockedScreen(
                         )
                     }
                     RuleAccessEvaluator.DenialReason.DailyCommitmentMissing,
-                    RuleAccessEvaluator.DenialReason.EveningCheckInDue -> Unit
+                    RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+                    RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> Unit
                     RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> {
                         if (scheduleStatus != null) {
                             BlockedScheduleStatusCard(scheduleStatus, accentColor)
@@ -587,6 +606,7 @@ internal fun lockedReasonLine(reason: RuleAccessEvaluator.DenialReason): String 
     RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "Finish today's requirements and it unlocks for the rest of the day."
     RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment first."
     RuleAccessEvaluator.DenialReason.EveningCheckInDue -> "Answer tonight's check-in first."
+    RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> "Finish your plan and it opens again."
     RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> "Your schedule has it locked right now."
 }
 
@@ -715,6 +735,7 @@ fun blockedDescription(reason: RuleAccessEvaluator.DenialReason, blockedAppName:
         RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "$blockedAppName unlocks after this Rule's requirements are complete."
         RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment before this app can unlock."
         RuleAccessEvaluator.DenialReason.EveningCheckInDue -> "Say whether you did today's commitment before $blockedAppName can open."
+        RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> "$blockedAppName opens again once your day is planned."
         RuleAccessEvaluator.DenialReason.OutOfRewardTime -> "$blockedAppName uses Reward Time from this Rule."
     }
 }

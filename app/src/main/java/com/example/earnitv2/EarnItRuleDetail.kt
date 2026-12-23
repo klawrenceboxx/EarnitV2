@@ -711,6 +711,11 @@ private fun CompleteToUnlockDetailCard(
                 modifier = Modifier.fillMaxWidth()
             ) { Text("View history  ›") }
         }
+        val planSettings = remember { PlanTomorrowStore.settings(context) }
+        if (planSettings.enabled && planSettings.ifMissed == PlanMissedAction.LockRules) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            PlanTomorrowRuleSwitch(rule.id, planSettings)
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         AppIconRow(
             title = "Unlocks",
