@@ -1112,6 +1112,8 @@ class MainActivity : ComponentActivity() {
                     usageStatsManager = getSystemService(UsageStatsManager::class.java),
                     includeTrackedHandoffs = true
                 )
+                // Show the same total the block decision uses: this phone plus other devices.
+                RewardLedger.completionProgress(this, rule)
             } else if (rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
                 RewardLedger.completionProgress(this, rule)
             } else {
