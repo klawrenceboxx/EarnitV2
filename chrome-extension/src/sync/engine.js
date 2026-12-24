@@ -4,6 +4,7 @@
 
 import { todayKey } from "../core/rules.js";
 import * as Strict from "../core/strict.js";
+import * as Commitment from "../core/commitment.js";
 import { planRules, payloadText, payloadToRule, ruleToPayload, localLedgerRows, othersByRule, PLATFORM } from "../core/sync.js";
 import { SyncError } from "./supabase.js";
 
@@ -152,6 +153,29 @@ export function createSync({ withState, backend }) {
     } catch (e) {
       if (e instanceof SyncError && e.kind === "unauthorized") throw e;
       /* keep the last known state; try again next pass */
+    }
+    // ---- Today's commitment (and yesterday's, for a late answer) ----
+    try {
+      const days = [todayKey(new Date(Date.now() - DAY_MS)), day];
+      const commitmentRows = (await backend.fetchCommitments(session, days)) || [];
+      const pushes = await withState((state) => {
+        const plan = Commitment.planCommitments(state.commitments || {}, commitmentRows, days);
+        if (!plan.applies.length) return { result: plan.pushes };
+        state.commitments = { ...(state.commitments || {}) };
+        for (const { day: d, commitment } of plan.applies) state.commitments[d] = commitment;
+        return { result: plan.pushes, save: ["commitments"] };
+      });
+      if (pushes.length) {
+        await backend.pushCommitments(
+          session,
+          pushes.map(({ day: d, commitment }) => ({ day: d, payload: Commitment.toPayload(commitment), updatedAt: Commitment.updatedAt(commitment) })),
+          deviceId,
+          PLATFORM
+        );
+      }
+    } catch (e) {
+      if (e instanceof SyncError && e.kind === "unauthorized") throw e;
+      /* an older server without the `commitment` collection rejects it; try again next pass */
     }
     if (!prunedToday) {
       try {

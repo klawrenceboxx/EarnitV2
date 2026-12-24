@@ -26,6 +26,8 @@ function harness(backendOverrides) {
     async pushRules() {},
     async pushLedger() {},
     async fetchLedger() { return []; },
+    async fetchCommitments() { return []; },
+    async pushCommitments() {},
     async pruneLedger() {},
     ...backendOverrides(calls),
   };
@@ -54,4 +56,25 @@ test("a refresh token the server rejects still signs out", async () => {
   const report = await sync.syncNow();
   assert.equal(report.outcome, "SessionExpired");
   assert.equal(state.sync.session, null);
+});
+
+test("a commitment from the phone is taken, and Chrome's own is sent", async () => {
+  const { todayKey } = await import("../src/core/rules.js");
+  const today = todayKey();
+  const yesterday = todayKey(new Date(Date.now() - 86_400_000));
+  let pushed = null;
+  const { state, sync } = harness(() => ({
+    async fetchCommitments(_s, days) {
+      assert.deepEqual(days, [yesterday, today]);
+      return [{ record_id: today, payload: { v: 1, text: "From the phone", status: "pending", createdAtMs: 1000 }, updated_at_ms: 1000, deleted: false }];
+    },
+    async pushCommitments(_s, items) { pushed = items; },
+  }));
+  state.commitments[yesterday] = { text: "Chrome's yesterday", createdAtMillis: 500 };
+  const report = await sync.syncNow();
+  assert.equal(report.outcome, "Synced");
+  assert.equal(state.commitments[today].text, "From the phone");
+  assert.equal(pushed.length, 1);
+  assert.equal(pushed[0].day, yesterday);
+  assert.equal(pushed[0].payload.text, "Chrome's yesterday");
 });

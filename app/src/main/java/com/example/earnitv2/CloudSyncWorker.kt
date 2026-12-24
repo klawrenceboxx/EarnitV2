@@ -57,6 +57,14 @@ internal object CloudSync {
         CloudSyncWorker.syncSoon(context, replaceRunning = false)
     }
 
+    /** Today's commitment was written or answered here: send it now, so other devices stop asking. */
+    fun commitmentChanged(context: Context) {
+        runCatching {
+            if (CloudSyncStore(context.applicationContext).session() == null) return
+            CloudSyncWorker.syncSoon(context, replaceRunning = false)
+        }
+    }
+
     /** Minimum gap between syncs started by a block screen that is waiting on another device. */
     private const val WAITING_SCREEN_INTERVAL_MILLIS = 10_000L
     @Volatile private var lastWaitingScreenSyncAtMillis = 0L

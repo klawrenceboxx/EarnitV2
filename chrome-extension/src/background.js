@@ -501,6 +501,9 @@ const handlers = {
       const keys = Object.keys(state.commitments).sort();
       while (keys.length > 90) delete state.commitments[keys.shift()];
       return { result: { ok: true }, save: ["commitments"] };
+    }).then((res) => {
+      syncSoon(); // so the phone sees it within seconds
+      return res;
     });
   },
 };

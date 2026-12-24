@@ -68,6 +68,26 @@ export class SupabaseBackend {
     );
   }
 
+  /** Daily commitments, one row per day (collection `commitment`). */
+  fetchCommitments(session, days) {
+    const ids = days.map((d) => encodeURIComponent(d)).join(",");
+    return this.call(
+      "GET",
+      `/rest/v1/sync_records?select=record_id,payload,updated_at_ms,deleted&collection=eq.commitment&record_id=in.(${ids})`,
+      { token: session.accessToken }
+    );
+  }
+
+  pushCommitments(session, items, deviceId, platform) {
+    if (!items.length) return Promise.resolve();
+    const rows = items.map(({ day, payload, updatedAt }) => ({ collection: "commitment", record_id: day, payload, updated_at_ms: updatedAt, deleted: false, device_id: deviceId, platform }));
+    return this.call("POST", "/rest/v1/sync_records?on_conflict=user_id,collection,record_id", {
+      token: session.accessToken,
+      body: rows,
+      prefer: "resolution=merge-duplicates,return=minimal",
+    });
+  }
+
   async pushRules(session, records, deviceId, platform) {
     // Tombstones go without a payload so the server keeps the last one; every object in one
     // bulk upsert must carry the same keys, hence two calls.

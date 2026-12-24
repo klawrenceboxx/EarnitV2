@@ -336,7 +336,10 @@ class BlockedActivity : ComponentActivity() {
         private const val OTHER_DEVICE_REFRESH_MILLIS = 30_000L
         private val REASONS_OTHER_DEVICES_CAN_CLEAR = setOf(
             RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete,
-            RuleAccessEvaluator.DenialReason.OutOfRewardTime
+            RuleAccessEvaluator.DenialReason.OutOfRewardTime,
+            // Today's commitment, or tonight's answer, can come from Chrome (or another device).
+            RuleAccessEvaluator.DenialReason.DailyCommitmentMissing,
+            RuleAccessEvaluator.DenialReason.EveningCheckInDue
         )
 
         const val EXTRA_RULE_ID = "com.kaleel.earnitv2.extra.RULE_ID"

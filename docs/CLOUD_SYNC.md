@@ -13,8 +13,8 @@ tables, payload and merge rules.
 
 | Synced | Stays on the device |
 |---|---|
-| Rule terms: type, earn apps/sites, blocked apps/sites, ratio, schedule, requirements, daily-commitment flag | Whether a Rule is on or paused, its Chrome-only name, entitlement state, Strict Mode |
-| Today's earned/spent Reward Time and Complete-to-Unlock progress, per device | Usage history, analytics, Deep Work, daily commitments, blocked-attempt counts |
+| Rule terms: type, earn apps/sites, blocked apps/sites, ratio, schedule, requirements, daily-commitment flag; today's and yesterday's daily commitment and its evening answer | Whether a Rule is on or paused, its Chrome-only name, entitlement state, Strict Mode |
+| Today's earned/spent Reward Time and Complete-to-Unlock progress, per device | Usage history, analytics, Deep Work, monthly/weekly goals, blocked-attempt counts |
 
 On/off and pauses are deliberately local: a second device must never be able to switch a Rule off.
 
@@ -117,6 +117,25 @@ treats Strict Mode as on (rules locked, pauses only stricter, chrome://extension
 never writes these rows and can't switch it off: turning Strict Mode off on the phone does. Chrome
 keeps the last known state while offline or signed out, so signing out doesn't lift it.
 
+## Daily commitment (`commitment` collection)
+
+One row per day, shared by every device: `collection = 'commitment'`, `record_id` = the day as
+`yyyyMMdd` (the device's local date, same key as the ledger). Payload:
+
+```json
+{ "v": 1, "text": "Finish the pitch deck", "status": "pending", "createdAtMs": 1766592000000,
+  "minutes": 45, "importance": "Launch", "reflection": "…", "answeredAtMs": 1766620800000 }
+```
+
+`text`, `status` (`pending` | `done` | `missed`) and `createdAtMs` are always there; the rest only
+when known (Chrome doesn't ask for minutes; Android uses 30 for tonight's check-in when missing).
+`updated_at_ms` is `answeredAtMs`, or else `createdAtMs`.
+
+Each pass looks at today and yesterday (so a check-in answered after midnight still travels):
+an answered copy beats an unanswered one, then the newer one wins; the winner is pushed or
+stored locally. A commitment written on any device clears `DailyCommitmentMissing` on all of them,
+and an answer on any device clears the evening check-in. An iPad uses the same row and rules.
+
 ## Merge rules (Rules)
 
 One pass (`CloudSyncEngine.sync` / `src/sync/engine.js`):
@@ -139,11 +158,11 @@ A Rule pulled from the server arrives switched on; on Android the free-plan acti
 | | Android | Chrome |
 |---|---|---|
 | Sign-in, "Sync now" | yes | yes |
-| Activity | on app switches, at most once a minute | every minute (alarm), and 1.5 s after a rule is saved or deleted |
+| Activity | on app switches, at most once a minute; right after a commitment is written or answered | every minute (alarm), and 1.5 s after a rule is saved or deleted or a commitment is written |
 | Background | every 15 minutes (WorkManager) | — |
 | App opened | if the last sync is older than 15 minutes | — |
 | After activity inside the one-minute gap | one trailing sync when the minute is up | — |
-| Block screen waiting on another device (Complete to Unlock, out of Reward Time) | right away, then every 30 s while it is on screen; opens the app or site once allowed | right away, then every 30 s while the page is visible; reloads once allowed |
+| Block screen waiting on another device (Complete to Unlock, out of Reward Time, daily commitment, evening check-in) | right away, then every 30 s while it is on screen; opens the app or site once allowed | right away, then every 30 s while the page is visible; reloads once allowed |
 
 ## Known limits
 
@@ -152,8 +171,8 @@ A Rule pulled from the server arrives switched on; on Android the free-plan acti
 - Clocks: last-writer-wins for Rules trusts each device's clock.
 - Changing a Rule's terms resets that device's own balance for the day (as before); other devices' rows for the day still count.
 - Strict Mode syncs one way, phone to Chrome (below). Chrome's own Strict Mode stays local.
-- The daily commitment ("What will you get done today?") is per device, so a Complete-to-Unlock
-  Rule that requires it asks on each device.
+- Daily commitment: if two devices write one for the same day before either syncs, the newer
+  text wins on both. Chrome has no evening check-in, so it only takes the answer.
 - There is no in-app account deletion yet. Deleting the user in Supabase Auth cascades to their rows.
 
 ## Backend setup

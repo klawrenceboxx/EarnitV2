@@ -260,6 +260,9 @@ internal class CloudSyncEngine(
         // Strict Mode: publish this phone's state so Chrome turns it on too. A failure here never
         // fails the sync (an older server without the `strict` collection rejects it).
         if (publishStrictSignal(session) == CloudResult.Unauthorized) return STALE_ACCESS_TOKEN
+        // Today's commitment: one written or answered on any device counts on all of them.
+        // Like Strict Mode, a failure here never fails the sync.
+        if (syncCommitments(session) == CloudResult.Unauthorized) return STALE_ACCESS_TOKEN
         return CloudSyncReport(
             outcome = CloudSyncOutcome.Synced,
             pulled = plan.applyUpserts.size + plan.applyDeletes.size,
@@ -324,6 +327,37 @@ internal class CloudSyncEngine(
             if (backend.pruneLedger(session, deviceId, weekAgo) is CloudResult.Ok) store.saveLedgerPruneDay(day)
         }
         return CloudResult.Ok(Unit)
+    }
+
+    private fun syncCommitments(session: CloudSession): CloudResult<Unit> {
+        // Yesterday too, so a check-in answered after midnight still reaches the other devices.
+        val today = java.time.LocalDate.now()
+        val dates = listOf(today.minusDays(1), today).associateBy { it.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) }
+        val fetched = backend.fetch(session, SyncCollections.COMMITMENT)
+        if (fetched !is CloudResult.Ok) {
+            @Suppress("UNCHECKED_CAST")
+            return fetched as CloudResult<Unit>
+        }
+        val remote = fetched.value
+            .filter { !it.deleted && it.recordId in dates }
+            .mapNotNull { record -> CommitmentSync.decode(record.payloadJson, record.updatedAtMillis)?.let { record.recordId to it } }
+            .toMap()
+        val local = dates.mapValues { (_, date) -> BenjaminFranklinStore.syncedCommitment(context, date) }
+        val plan = CommitmentSync.plan(local, remote, dates.keys.toList())
+        plan.applies.forEach { (day, commitment) -> BenjaminFranklinStore.applySyncedCommitment(context, dates.getValue(day), commitment) }
+        if (plan.pushes.isEmpty()) return CloudResult.Ok(Unit)
+        val deviceId = store.deviceId()
+        return backend.push(session, plan.pushes.map { (day, commitment) ->
+            SyncRecord(
+                collection = SyncCollections.COMMITMENT,
+                recordId = day,
+                payloadJson = CommitmentSync.payload(commitment),
+                updatedAtMillis = commitment.updatedAtMillis,
+                deleted = false,
+                deviceId = deviceId,
+                platform = SyncCollections.PLATFORM_ANDROID
+            )
+        })
     }
 
     private fun publishStrictSignal(session: CloudSession): CloudResult<Unit> {

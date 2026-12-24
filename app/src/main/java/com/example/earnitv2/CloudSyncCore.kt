@@ -227,6 +227,8 @@ internal object SyncCollections {
     const val RULES = "rules"
     /** One record per phone: whether its Strict Mode is protecting. Chrome mirrors it. */
     const val STRICT = "strict"
+    /** One record per day (record id yyyyMMdd): that day's commitment, shared by every device. */
+    const val COMMITMENT = "commitment"
     const val PLATFORM_ANDROID = "android"
 
     /**
@@ -586,4 +588,80 @@ internal object StrictSignal {
         SyncJson.encode(SyncJson.canonicalize(mapOf("protecting" to protecting, "v" to VERSION)))
 
     fun recordId(deviceId: String): String = "android:$deviceId"
+}
+
+
+/** A day's commitment as every device writes it (collection `commitment`), see docs/CLOUD_SYNC.md. */
+internal data class SyncedCommitment(
+    val text: String,
+    /** Estimated minutes. Chrome doesn't ask, so it can be missing. */
+    val minutes: Int?,
+    val importance: String?,
+    /** "pending", "done" or "missed". */
+    val status: String,
+    val reflection: String?,
+    val createdAtMillis: Long,
+    val answeredAtMillis: Long?
+) {
+    val answered: Boolean get() = status == CommitmentSync.DONE || status == CommitmentSync.MISSED
+    /** When this copy last changed: answering it, or else writing it. */
+    val updatedAtMillis: Long get() = answeredAtMillis ?: createdAtMillis
+}
+
+internal object CommitmentSync {
+    const val VERSION = 1
+    const val PENDING = "pending"
+    const val DONE = "done"
+    const val MISSED = "missed"
+
+    fun payload(c: SyncedCommitment): String {
+        val map = linkedMapOf<String, Any?>(
+            "v" to VERSION, "text" to c.text, "status" to c.status, "createdAtMs" to c.createdAtMillis
+        )
+        c.minutes?.let { map["minutes"] = it }
+        c.importance?.let { map["importance"] = it }
+        c.reflection?.let { map["reflection"] = it }
+        c.answeredAtMillis?.let { map["answeredAtMs"] = it }
+        return SyncJson.encode(SyncJson.canonicalize(map))
+    }
+
+    /** Null when this client can't read it (another version, or no text). */
+    fun decode(payloadJson: String, fallbackMillis: Long = 0L): SyncedCommitment? {
+        val map = runCatching { SyncJson.decode(payloadJson) }.getOrNull() as? Map<*, *> ?: return null
+        if ((map["v"] as? Number)?.toInt() != VERSION) return null
+        val text = (map["text"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val status = (map["status"] as? String)?.takeIf { it == PENDING || it == DONE || it == MISSED } ?: PENDING
+        return SyncedCommitment(
+            text = text.take(280),
+            minutes = (map["minutes"] as? Number)?.toInt()?.takeIf { it > 0 },
+            importance = (map["importance"] as? String)?.takeIf { it.isNotBlank() },
+            status = status,
+            reflection = (map["reflection"] as? String)?.takeIf { it.isNotBlank() },
+            createdAtMillis = (map["createdAtMs"] as? Number)?.toLong() ?: fallbackMillis,
+            answeredAtMillis = (map["answeredAtMs"] as? Number)?.toLong()
+        )
+    }
+
+    /** True when [a] should replace [b]: an answered commitment beats an unanswered one, then the newest wins. */
+    fun wins(a: SyncedCommitment?, b: SyncedCommitment?): Boolean {
+        if (a == null) return false
+        if (b == null) return true
+        if (a.answered != b.answered) return a.answered
+        return a.updatedAtMillis > b.updatedAtMillis
+    }
+
+    data class Plan(val pushes: Map<String, SyncedCommitment>, val applies: Map<String, SyncedCommitment>)
+
+    /** For each day key: send ours, take theirs, or leave both. */
+    fun plan(local: Map<String, SyncedCommitment?>, remote: Map<String, SyncedCommitment>, days: List<String>): Plan {
+        val pushes = linkedMapOf<String, SyncedCommitment>()
+        val applies = linkedMapOf<String, SyncedCommitment>()
+        days.forEach { day ->
+            val mine = local[day]
+            val theirs = remote[day]
+            if (wins(mine, theirs)) pushes[day] = mine!!
+            else if (wins(theirs, mine)) applies[day] = theirs!!
+        }
+        return Plan(pushes, applies)
+    }
 }

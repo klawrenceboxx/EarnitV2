@@ -280,4 +280,43 @@ class CloudSyncCoreTest {
         assertEquals("android:abc", StrictSignal.recordId("abc"))
         assertEquals("strict", SyncCollections.STRICT)
     }
+
+    @Test
+    fun commitmentPayloadMatchesChromeAndRoundTrips() {
+        val c = SyncedCommitment("Ship it", 45, "Launch", CommitmentSync.PENDING, null, 1000L, null)
+        val payload = CommitmentSync.payload(c)
+        assertEquals("{\"createdAtMs\":1000,\"importance\":\"Launch\",\"minutes\":45,\"status\":\"pending\",\"text\":\"Ship it\",\"v\":1}", payload)
+        assertEquals(c, CommitmentSync.decode(payload))
+    }
+
+    @Test
+    fun commitmentFromChromeHasNoMinutes() {
+        val decoded = CommitmentSync.decode("{\"v\":1,\"text\":\"Write the deck\",\"createdAtMs\":2000,\"status\":\"pending\"}")
+        assertEquals(SyncedCommitment("Write the deck", null, null, CommitmentSync.PENDING, null, 2000L, null), decoded)
+        assertNull(CommitmentSync.decode("{\"v\":2,\"text\":\"future\"}"))
+        assertNull(CommitmentSync.decode("{\"v\":1,\"text\":\"  \"}"))
+    }
+
+    @Test
+    fun commitmentPlanTakesNewerAndPrefersAnswered() {
+        val chrome = SyncedCommitment("From Chrome", null, null, CommitmentSync.PENDING, null, 5000L, null)
+        val phone = SyncedCommitment("From phone", 30, null, CommitmentSync.PENDING, null, 1000L, null)
+        val answered = phone.copy(status = CommitmentSync.DONE, answeredAtMillis = 2000L)
+
+        val empty = CommitmentSync.plan(mapOf("d" to null), mapOf("d" to chrome), listOf("d"))
+        assertEquals(mapOf("d" to chrome), empty.applies)
+        assertTrue(empty.pushes.isEmpty())
+
+        val mineOnly = CommitmentSync.plan(mapOf("d" to phone), emptyMap(), listOf("d"))
+        assertEquals(mapOf("d" to phone), mineOnly.pushes)
+
+        val newer = CommitmentSync.plan(mapOf("d" to phone), mapOf("d" to chrome), listOf("d"))
+        assertEquals(mapOf("d" to chrome), newer.applies)
+
+        val keepAnswer = CommitmentSync.plan(mapOf("d" to answered), mapOf("d" to chrome), listOf("d"))
+        assertEquals(mapOf("d" to answered), keepAnswer.pushes)
+
+        val same = CommitmentSync.plan(mapOf("d" to phone), mapOf("d" to phone), listOf("d"))
+        assertTrue(same.pushes.isEmpty() && same.applies.isEmpty())
+    }
 }

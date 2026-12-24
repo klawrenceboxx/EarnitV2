@@ -124,6 +124,8 @@ internal fun nextEveningCheckIn(
 object BenjaminFranklinStore {
     private const val PREFS = "benjamin_franklin_mode"
     private const val PREFIX = "commitment_"
+    /** Chrome doesn't ask for an estimate; used for tonight's check-in when one is missing. */
+    private const val DEFAULT_SYNCED_MINUTES = 30
     private const val TIME_BLOCK_PREFIX = "time_blocks_"
     private const val BLOCK_TEMPLATES_KEY = "block_templates"
     // Replaces "reminder_evening_enabled", which was stored as false for anyone who had only changed
@@ -354,6 +356,7 @@ object BenjaminFranklinStore {
         save(context, record)
         val reminders = getReminderPreferences(context)
         if (reminders.eveningEnabled) BenjaminFranklinNotificationScheduler.scheduleEvening(context, reminders)
+        CloudSync.commitmentChanged(context)
     }
 
     /** Today's commitment when the evening check-in is on, its time has passed, and it is unanswered. */
@@ -373,6 +376,51 @@ object BenjaminFranklinStore {
             reflection = reflection?.trim()?.takeIf { it.isNotBlank() },
             completedAtMillis = System.currentTimeMillis()
         ))
+        CloudSync.commitmentChanged(context)
+    }
+
+    /** This day's commitment in the shape every device syncs, or null when there is none. */
+    internal fun syncedCommitment(context: Context, date: LocalDate): SyncedCommitment? {
+        val c = get(context, date) ?: return null
+        val answered = c.completionStatus == CompletionStatus.Completed || c.completionStatus == CompletionStatus.Missed
+        return SyncedCommitment(
+            text = c.commitment,
+            minutes = c.estimatedMinutes,
+            importance = c.importance,
+            status = when (c.completionStatus) {
+                CompletionStatus.Completed -> CommitmentSync.DONE
+                CompletionStatus.Missed -> CommitmentSync.MISSED
+                CompletionStatus.Pending, CompletionStatus.NotReviewed -> CommitmentSync.PENDING
+            },
+            reflection = c.reflection,
+            createdAtMillis = c.createdAtMillis,
+            answeredAtMillis = if (answered) c.completedAtMillis ?: c.createdAtMillis else null
+        )
+    }
+
+    /** Stores a commitment that another device wrote, and keeps tonight's check-in alarm in step. */
+    internal fun applySyncedCommitment(context: Context, date: LocalDate, synced: SyncedCommitment) {
+        save(context, DailyCommitment(
+            date = date,
+            commitment = synced.text,
+            estimatedMinutes = synced.minutes ?: DEFAULT_SYNCED_MINUTES,
+            importance = synced.importance,
+            completionStatus = when (synced.status) {
+                CommitmentSync.DONE -> CompletionStatus.Completed
+                CommitmentSync.MISSED -> CompletionStatus.Missed
+                else -> CompletionStatus.Pending
+            },
+            reflection = synced.reflection,
+            createdAtMillis = synced.createdAtMillis,
+            completedAtMillis = synced.answeredAtMillis
+        ))
+        if (date != LocalDate.now()) return
+        if (synced.answered) {
+            BenjaminFranklinReceiver.cancelEveningNotification(context)
+        } else {
+            val reminders = getReminderPreferences(context)
+            if (reminders.eveningEnabled) BenjaminFranklinNotificationScheduler.scheduleEvening(context, reminders)
+        }
     }
 
     fun getReminderPreferences(context: Context): BfReminderPreferences {
