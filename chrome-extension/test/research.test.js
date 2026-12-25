@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyActivity, currentEntry, makeRule, RuleType } from "../src/core/rules.js";
 import { normalizeSettings } from "../src/core/pauses.js";
 import {
-  emptyTrail, followTrail, isPastLimit, isResearchPage, profileUrl, researchCanOpen, researchPlace, searchUrl, singleVideoUrl, VIDEOS_IN_A_ROW,
+  applyResearch, emptyTrail, followTrail, isPastLimit, isResearchPage, profileUrl, researchCanOpen, researchPlace, searchUrl, singleVideoUrl, VIDEOS_IN_A_ROW,
 } from "../src/core/research.js";
 
 const ig = (path) => `https://www.instagram.com${path}`;
@@ -50,6 +50,29 @@ test("stands in for unearned time only", () => {
   assert.equal(researchCanOpen(d("OutOfRewardTime", "CompleteToUnlockIncomplete")), true);
   assert.equal(researchCanOpen(d("OutOfRewardTime", "ScheduledBlockActive")), false);
   assert.equal(researchCanOpen(d("DailyCommitmentMissing")), false);
+});
+
+test("feeds and the video past the limit lock even with earned time, and nothing is spent", () => {
+  const rule = { id: "r" };
+  const earned = { allowed: true, denials: [], primaryDenial: null, spendRule: rule };
+  const home = applyResearch(earned, ig("/"), emptyTrail());
+  assert.equal(home.allowed, false);
+  assert.equal(home.spendRule, null);
+  assert.deepEqual(home.researchLock, { site: "instagram", place: "home", pastLimit: false, from: null, earned: true, spendRule: rule });
+  let trail = followTrail(emptyTrail(), ig("/duolingo/"));
+  for (let i = 0; i < VIDEOS_IN_A_ROW; i++) trail = followTrail(trail, ig(`/p/v${i}/`));
+  const sixth = applyResearch(earned, ig("/p/next/"), trail);
+  assert.equal(sixth.allowed, false);
+  assert.equal(sixth.researchLock.pastLimit, true);
+  const fifth = applyResearch(earned, ig("/p/v4/"), trail);
+  assert.deepEqual([fifth.allowed, fifth.spendRule, fifth.research], [true, null, true]);
+});
+
+test("a Scheduled Block's verdict is left alone", () => {
+  const denial = { rule: { id: "s" }, reason: "ScheduledBlockActive" };
+  const verdict = { allowed: false, denials: [denial], primaryDenial: denial, spendRule: null };
+  assert.equal(applyResearch(verdict, ig("/duolingo/"), emptyTrail()), verdict);
+  assert.equal(applyResearch(verdict, ig("/"), emptyTrail()), verdict);
 });
 
 test("free pages don't spend Reward Time", () => {

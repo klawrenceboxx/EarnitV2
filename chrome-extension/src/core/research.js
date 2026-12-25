@@ -1,6 +1,6 @@
 // Research mode: look something up on Instagram or YouTube without falling into the feed.
-// Search, profiles (channels) and single videos stay open while the site is locked; the home feed,
-// Reels, Shorts, Explore and everything else follow the rules as usual.
+// While it's on for a site that a rule covers, search, profiles (channels) and single videos are open
+// and free. The home feed, Reels, Shorts, Explore and everything else are locked, even with earned time.
 // Pure functions with no chrome.* calls, so they run in Node tests too.
 import { DenialReason, hostFromUrl } from "./rules.js";
 
@@ -127,6 +127,23 @@ export function isResearchPage(url, trail = emptyTrail()) {
  */
 export function researchCanOpen(denials) {
   return denials.every((d) => d.reason === DenialReason.OutOfRewardTime || d.reason === DenialReason.CompleteToUnlockIncomplete);
+}
+
+/**
+ * What research mode makes of the rules' verdict (from evaluateHost) on a page of a site it covers.
+ * It decides on its own whether the page is open, so earned time is neither needed nor spent.
+ * `research` marks an open page; `researchLock` a locked one, with what the rules alone would have allowed.
+ */
+export function applyResearch(verdict, url, trail) {
+  if (!researchCanOpen(verdict.denials)) return verdict;
+  if (isResearchPage(url, trail)) return { ...verdict, allowed: true, primaryDenial: null, spendRule: null, research: true };
+  const at = researchPlace(url);
+  return {
+    ...verdict,
+    allowed: false,
+    spendRule: null,
+    researchLock: { site: at.site, place: at.place, pastLimit: isPastLimit(trail, url), from: trail.from, earned: verdict.allowed, spendRule: verdict.spendRule },
+  };
 }
 
 // ---------- Looking something up from the locked page ----------

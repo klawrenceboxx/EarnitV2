@@ -39,14 +39,15 @@ your Android phone (Settings → Cloud Sync). Rules and today's earned time are 
   while Strict Mode locks a rule, edits or deletes from the other device don't apply to it.
 - Needs the Supabase URL and publishable key in `src/sync/config.js`. Contract: `docs/CLOUD_SYNC.md`.
 
-**Research mode** for Instagram and YouTube (Settings, one switch each, off by default): while the site is locked by an
-Earn Reward Time or Complete to Unlock rule, search, profiles or channels, and single videos stay open and don't spend
-Reward Time. The home feed, Reels, Shorts, Explore, stories, messages and subscriptions stay locked. After 5 videos in a
-row in one tab, the next has to be picked from a profile, channel or search. On YouTube, suggested videos are hidden and a
-video stops at its end instead of playing the next; a Short can be opened on its own in the ordinary player.
-Reel links open as `/p/<id>/`, because Instagram sends `/reel/<id>/` on to its endless Reels feed. Scheduled
-Blocks and an unanswered daily commitment still lock everything. It can't be turned on while Strict Mode is on. The
-settings are per browser and don't sync. See `src/core/research.js`.
+**Research mode** for Instagram and YouTube (Settings, one switch each, off by default): while an Earn Reward Time or
+Complete to Unlock rule is active for the site, search, profiles or channels, and single videos are open and don't spend
+Reward Time. The home feed, Reels, Shorts, Explore, stories, messages and subscriptions are locked, even with Reward Time
+left or the requirements done; to use that time, switch research mode off. After 5 videos in a row in one tab, the next has
+to be picked from a profile, channel or search. On YouTube, suggested videos are hidden and a video stops at its end
+instead of playing the next; a Short can be opened on its own in the ordinary player. Reel links open as `/p/<id>/`,
+because Instagram sends `/reel/<id>/` on to its endless Reels feed. Scheduled Blocks and an unanswered daily commitment
+still lock everything, and a paused rule or one outside its schedule leaves the site alone. It can be turned off but not on
+while Strict Mode is on. The settings are per browser and don't sync. See `src/core/research.js`.
 
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).

@@ -55,6 +55,24 @@ function lookupCard({ site, pastLimit, from }) {
     err);
 }
 
+/** Research mode, not the rules, is what locks this page. Earned time can be used by switching it off. */
+function renderResearchLock({ lookup, strictProtecting }) {
+  const { site, pastLimit, earned, earnedSeconds } = lookup;
+  const { name } = RESEARCH_SITES[site];
+  const who = site === "youtube" ? "channel" : "profile";
+  $("eyebrow").textContent = pastLimit ? `That's ${VIDEOS_IN_A_ROW} videos in a row` : lockedPlace(lookup);
+  $("title").textContent = pastLimit ? "Pick the next one" : "You're in research mode";
+  $("subtitle").textContent = pastLimit
+    ? `Research mode stops here so one video doesn't roll into the next. Go back to a ${who} or search and choose what to watch.`
+    : `Search, ${who}s and single videos are open and free. Scrolling stays locked, even when you've earned time.`;
+  const settings = h("a", { href: chrome.runtime.getURL("src/ui/options.html#settings"), style: "color:var(--muted);text-decoration:underline" }, "Settings");
+  const why = earnedSeconds != null ? `You have ${formatLong(earnedSeconds)} of Reward Time. To spend it here, turn off research mode in `
+    : earned ? `You've unlocked ${name} for today. To scroll it, turn off research mode in `
+    : "Want to earn time to scroll instead? Turn off research mode in ";
+  return h("p", { class: "small muted", style: "text-align:center" }, why, settings, ".",
+    strictProtecting ? " Strict Mode is on, so you can't turn it back on until Strict Mode ends." : "");
+}
+
 function windowEnd(rule) {
   const now = new Date();
   const m = now.getHours() * 60 + now.getMinutes();
@@ -74,6 +92,13 @@ async function render() {
     $("title").textContent = "You're good to go";
     $("subtitle").textContent = info?.research ? "Research mode keeps this page open. The feed stays locked." : "You earned it. Enjoy, then get back to it.";
     actions.append(h("a", { class: "btn block", href: target }, `Continue to ${host || "the site"}`));
+    return;
+  }
+
+  if (info.lookup) {
+    const note = renderResearchLock(info);
+    content.append(lookupCard(info.lookup), commitmentCard(info));
+    actions.append(h("button", { class: "btn secondary block", onclick: closeTab }, "Close this tab"), note);
     return;
   }
 
@@ -163,17 +188,6 @@ async function render() {
     }
   }
 
-  if (info.lookup) {
-    if (info.lookup.pastLimit) {
-      $("eyebrow").textContent = `That's ${VIDEOS_IN_A_ROW} videos in a row`;
-      $("title").textContent = "Pick the next one";
-      $("subtitle").textContent = `Go back to a ${info.lookup.site === "youtube" ? "channel" : "profile"} or search and choose what to watch next.`;
-    } else {
-      $("eyebrow").textContent = lockedPlace(info.lookup);
-      $("subtitle").textContent = $("subtitle").textContent.replace(`${host} opens`, "It opens");
-    }
-    content.prepend(lookupCard(info.lookup));
-  }
   content.append(commitmentCard(info));
   actions.append(
     h("button", { class: "btn secondary block", onclick: closeTab }, "Close this tab"),

@@ -432,8 +432,8 @@ function renderPauseSettings(root) {
 }
 
 const RESEARCH_NOTES = {
-  instagram: "Search, profiles and single videos stay open. The home feed, Reels and Explore stay locked until you earn them.",
-  youtube: "Search, channels and single videos stay open. The home feed and Shorts stay locked until you earn them. Suggested videos are hidden, and nothing plays next by itself.",
+  instagram: "Search, profiles and single videos are open and free, up to 5 videos in a row. The home feed, Reels, Explore, stories and messages stay locked, even when you've earned time. To spend earned time, turn this off.",
+  youtube: "Search, channels and single videos are open and free, up to 5 videos in a row. The home feed, Shorts and subscriptions stay locked, even when you've earned time. To spend earned time, turn this off. Suggested videos are hidden, and nothing plays next by itself.",
 };
 
 function renderResearchSettings(root) {
@@ -441,7 +441,7 @@ function renderResearchSettings(root) {
   root.replaceChildren(h("div", { class: "group" }, Object.entries(RESEARCH_SITES).map(([site, { name, domain, setting }]) => {
     const on = state.settings[setting];
     const note = !strictOn ? RESEARCH_NOTES[site]
-      : on ? "Strict Mode is on. If you turn this off, it can't come back on until Strict Mode ends."
+      : on ? `${RESEARCH_NOTES[site]} Strict Mode is on, so once it's off it can't be turned back on until Strict Mode ends.`
       : "Strict Mode is on, so this can't be turned on until it ends.";
     return h("div", { class: "gr" }, favicon(domain), h("span", { class: "grow", style: "font-size:16px" }, `Look things up on ${name}`, h("span", { class: "sub" }, note)),
       h("label", { class: "switch" },

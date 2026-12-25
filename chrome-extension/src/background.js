@@ -94,7 +94,7 @@ function evaluateUrl(state, url, trail, now = new Date()) {
   const live = state.rules.filter((r) => r.enabled && !state.pauses[r.id]);
   const rs = runtimeStateFor(state.ledger, todayKey(now), state.commitments, state.remoteLedger);
   const result = evaluateHost(live, host, orlojDay(now), minuteOfDay(now), rs);
-  return withResearch(state, url, trail, { host, ...result, runtime: rs });
+  return withResearch(state, url, trail, { host, ...result, runtime: rs }, now);
 }
 
 /** Is research mode switched on for this site ("instagram", "youtube")? */
@@ -102,17 +102,11 @@ function researchOn(state, site) {
   return Boolean(site) && Pauses.normalizeSettings(state.settings)[Research.RESEARCH_SITES[site].setting];
 }
 
-function isResearching(state, url, trail) {
-  return researchOn(state, Research.researchPlace(url)?.site) && Research.isResearchPage(url, trail);
-}
-
-/** Research mode keeps some pages of a site open while it's locked, and free while Reward Time is running. */
-function withResearch(state, url, trail, result) {
-  if (!isResearching(state, url, trail)) return result;
-  if (!result.allowed && Research.researchCanOpen(result.denials)) {
-    return { ...result, allowed: true, primaryDenial: null, research: true };
-  }
-  return result.spendRule ? { ...result, spendRule: null, research: true } : result;
+/** Research mode decides which pages of a site are open, as long as a rule is limiting that site right now. */
+function withResearch(state, url, trail, result, now = new Date()) {
+  if (!researchOn(state, Research.researchPlace(url)?.site)) return result;
+  const limited = result.matchingRules.some((r) => r.type !== RuleType.ScheduledBlock && isActiveAt(r, orlojDay(now), minuteOfDay(now)));
+  return limited ? Research.applyResearch(result, url, trail) : result;
 }
 
 // Each tab's run of videos on a research site. Kept in session storage because Chrome stops this worker when idle.
@@ -319,7 +313,7 @@ const handlers = {
         host,
         seconds,
         earnSeconds,
-        spend: !isResearching(state, url, trail),
+        spend: !researchOn(state, Research.researchPlace(url)?.site),
       });
       const runtime = runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger);
       const enriched = withResearch(state, url, trail, { ...result, host, runtime });
@@ -345,7 +339,6 @@ const handlers = {
     const trail = await trailFor(sender.tab?.id);
     return withState((state) => {
       const r = evaluateUrl(state, url, trail);
-      const at = Research.researchPlace(url);
       const dayKey = todayKey();
       const rules = (r.matchingRules || []).map((rule) => ruleView(state, rule, dayKey));
       return {
@@ -355,8 +348,8 @@ const handlers = {
           reason: r.primaryDenial?.reason || null,
           research: r.allowed ? Boolean(r.research) : null,
           // What the locked page offers instead, when research mode is on for this site.
-          lookup: researchOn(state, at?.site) && !r.allowed && Research.researchCanOpen(r.denials)
-            ? { site: at.site, place: at.place, pastLimit: Research.isPastLimit(trail, url), from: trail.from }
+          lookup: r.researchLock
+            ? { ...r.researchLock, spendRule: null, earnedSeconds: r.researchLock.spendRule ? r.runtime(r.researchLock.spendRule).remainingRewardSeconds : null }
             : null,
           primaryRuleId: r.primaryDenial?.rule.id || null,
           rules,
