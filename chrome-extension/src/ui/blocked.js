@@ -1,5 +1,5 @@
 import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals, requirementLeft, isTodos } from "./common.js";
-import { searchUrl, profileUrl, VIDEOS_IN_A_ROW } from "../core/research.js";
+import { searchUrl, profileUrl, singleShortUrl, RESEARCH_SITES, VIDEOS_IN_A_ROW } from "../core/research.js";
 
 const params = new URLSearchParams(location.search);
 const target = params.get("url") || "";
@@ -20,19 +20,25 @@ function commitmentCard(info) {
     h("p", { style: "margin-top:6px;font-size:19px;line-height:26px;font-weight:600" }, info.commitmentToday.text));
 }
 
-const LOCKED_PLACE = { home: "Your Instagram feed is locked", reels: "Instagram Reels is locked", explore: "Instagram Explore is locked" };
+const lockedPlace = ({ site, place }) => {
+  const { name } = RESEARCH_SITES[site];
+  return { home: `Your ${name} feed is locked`, reels: `${name} Reels is locked`, shorts: `${name} Shorts is locked`, explore: `${name} Explore is locked` }[place]
+    || `This part of ${name} is locked`;
+};
 
 /** Research mode: look someone up from here, without passing through the feed. */
-function lookupCard({ pastLimit, from }) {
-  const input = h("input", { type: "text", "aria-label": "Search Instagram", placeholder: "A topic, or @someone", autocomplete: "off", style: "width:100%" });
+function lookupCard({ site, pastLimit, from }) {
+  const short = singleShortUrl(target);
+  const who = site === "youtube" ? "channel" : "profile";
+  const input = h("input", { type: "text", "aria-label": `Search ${RESEARCH_SITES[site].name}`, placeholder: "A topic, or @someone", autocomplete: "off", style: "width:100%" });
   const err = h("p", { class: "error hidden", role: "alert" });
   const open = (url, problem) => {
     if (url) { location.href = url; return; }
     err.textContent = problem;
     err.classList.remove("hidden");
   };
-  const search = () => open(searchUrl(input.value), "Type what you're looking for.");
-  const profile = () => open(profileUrl(input.value), "Type a username, like @duolingo.");
+  const search = () => open(searchUrl(site, input.value), "Type what you're looking for.");
+  const profile = () => open(profileUrl(site, input.value), `Type a ${who} name, like @duolingo.`);
   input.addEventListener("focus", () => (typing = true));
   input.addEventListener("blur", () => (typing = false));
   return h("form", { class: "card", style: "display:flex;flex-direction:column;gap:12px", onsubmit: (e) => {
@@ -43,7 +49,8 @@ function lookupCard({ pastLimit, from }) {
     input,
     h("div", { class: "row" },
       h("button", { type: "submit", class: "btn secondary small" }, "Search"),
-      h("button", { type: "button", class: "btn secondary small", onclick: profile }, "Open profile"),
+      h("button", { type: "button", class: "btn secondary small", onclick: profile }, `Open ${who}`),
+      short ? h("a", { class: "btn secondary small", href: short }, "Watch only this Short") : "",
       pastLimit && from ? h("a", { class: "btn secondary small", href: from }, "Back to where you were") : ""),
     err);
 }
@@ -160,9 +167,9 @@ async function render() {
     if (info.lookup.pastLimit) {
       $("eyebrow").textContent = `That's ${VIDEOS_IN_A_ROW} videos in a row`;
       $("title").textContent = "Pick the next one";
-      $("subtitle").textContent = "Go back to a profile or search and choose what to watch next.";
+      $("subtitle").textContent = `Go back to a ${info.lookup.site === "youtube" ? "channel" : "profile"} or search and choose what to watch next.`;
     } else {
-      $("eyebrow").textContent = LOCKED_PLACE[info.lookup.place] || "This part of Instagram is locked";
+      $("eyebrow").textContent = lockedPlace(info.lookup);
       $("subtitle").textContent = $("subtitle").textContent.replace(`${host} opens`, "It opens");
     }
     content.prepend(lookupCard(info.lookup));

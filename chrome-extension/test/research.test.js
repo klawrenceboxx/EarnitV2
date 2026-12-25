@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyActivity, currentEntry, makeRule, RuleType } from "../src/core/rules.js";
 import { normalizeSettings } from "../src/core/pauses.js";
 import {
-  emptyTrail, followTrail, instagramPlace, isPastLimit, isResearchPage, profileUrl, researchCanOpen, searchUrl, VIDEOS_IN_A_ROW,
+  emptyTrail, followTrail, isPastLimit, isResearchPage, profileUrl, researchCanOpen, researchPlace, searchUrl, singleShortUrl, VIDEOS_IN_A_ROW,
 } from "../src/core/research.js";
 
 const ig = (path) => `https://www.instagram.com${path}`;
@@ -24,10 +24,10 @@ test("the feed, Reels, Explore and other endless parts are not", () => {
 });
 
 test("only instagram.com itself counts", () => {
-  assert.equal(instagramPlace("https://help.instagram.com/duolingo/"), null);
-  assert.equal(instagramPlace("https://notinstagram.com/duolingo/"), null);
-  assert.equal(instagramPlace("https://www.tiktok.com/@duolingo"), null);
-  assert.equal(instagramPlace("https://instagram.com/duolingo/").place, "profile");
+  assert.equal(researchPlace("https://help.instagram.com/duolingo/"), null);
+  assert.equal(researchPlace("https://notinstagram.com/duolingo/"), null);
+  assert.equal(researchPlace("https://www.tiktok.com/@duolingo"), null);
+  assert.equal(researchPlace("https://instagram.com/duolingo/").place, "profile");
 });
 
 test("the next video past the limit has to be picked from a profile or search", () => {
@@ -65,12 +65,48 @@ test("free pages don't spend Reward Time", () => {
 
 test("off by default", () => {
   assert.equal(normalizeSettings({ pauseWaitSeconds: 30 }).instagramResearch, false);
+  assert.equal(normalizeSettings({ instagramResearch: true }).youtubeResearch, false);
+  assert.equal(normalizeSettings({ youtubeResearch: true }).youtubeResearch, true);
   assert.equal(normalizeSettings({ instagramResearch: true }).instagramResearch, true);
 });
 
 test("looking something up", () => {
-  assert.equal(searchUrl(" study tips "), ig("/explore/search/keyword/?q=study%20tips"));
-  assert.equal(searchUrl("  "), null);
-  assert.equal(profileUrl("@duolingo"), ig("/duolingo/"));
-  for (const bad of ["study tips", "", "explore", "reels", "direct", "../reels"]) assert.equal(profileUrl(bad), null, bad);
+  assert.equal(searchUrl("instagram", " study tips "), ig("/explore/search/keyword/?q=study%20tips"));
+  assert.equal(searchUrl("instagram", "  "), null);
+  assert.equal(profileUrl("instagram", "@duolingo"), ig("/duolingo/"));
+  for (const bad of ["study tips", "", "explore", "reels", "direct", "../reels"]) assert.equal(profileUrl("instagram", bad), null, bad);
+});
+
+const yt = (path) => `https://www.youtube.com${path}`;
+
+test("YouTube: search, channels, playlists and single videos are open", () => {
+  for (const path of [
+    "/results?search_query=hooks", "/hashtag/studytok", "/@duolingo", "/@duolingo/videos", "/@duolingo/shorts", "/channel/UC123/videos", "/c/duolingo",
+    "/user/duolingo", "/watch?v=abc", "/watch?v=abc&list=PL1&index=2", "/live/abc", "/playlist?list=PL1", "/feed/history", "/feed/playlists",
+  ]) assert.equal(isResearchPage(yt(path)), true, path);
+  assert.equal(isResearchPage("https://m.youtube.com/watch?v=abc"), true);
+});
+
+test("YouTube: the home feed, Shorts and other feeds are not", () => {
+  for (const path of ["/", "/?bp=1", "/shorts", "/shorts/", "/shorts/abc", "/feed/subscriptions", "/feed/trending", "/feed/explore", "/watch", "/gaming", "/channel"]) {
+    assert.equal(isResearchPage(yt(path)), false, path);
+  }
+  assert.equal(researchPlace("https://music.youtube.com/"), null);
+});
+
+test("YouTube videos count toward the limit by their id", () => {
+  let trail = followTrail(emptyTrail(), yt("/@duolingo"));
+  for (let i = 0; i < VIDEOS_IN_A_ROW; i++) trail = followTrail(trail, yt(`/watch?v=v${i}`));
+  assert.equal(isPastLimit(trail, yt("/watch?v=next")), true);
+  assert.equal(isPastLimit(trail, yt("/watch?v=v0&t=30s")), false);
+  assert.equal(isPastLimit(followTrail(trail, yt("/results?search_query=x")), yt("/watch?v=next")), false);
+});
+
+test("YouTube lookups, and one Short in the ordinary player", () => {
+  assert.equal(searchUrl("youtube", "study tips"), yt("/results?search_query=study%20tips"));
+  assert.equal(profileUrl("youtube", "@some-one"), yt("/@some-one"));
+  assert.equal(profileUrl("youtube", "study tips"), null);
+  assert.equal(singleShortUrl(yt("/shorts/abc?feature=share")), yt("/watch?v=abc"));
+  assert.equal(singleShortUrl(yt("/shorts")), null);
+  assert.equal(singleShortUrl(ig("/reels/abc/")), null);
 });

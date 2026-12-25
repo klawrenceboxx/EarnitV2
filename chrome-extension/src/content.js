@@ -32,6 +32,7 @@
     }
     if (!res) return schedule(BEAT_MS);
     showPill(res);
+    calmYouTube(res);
     // Re-check right when reward time would run out, so the gate closes on time.
     const next = res.remainingSeconds != null ? Math.min(BEAT_MS, res.remainingSeconds * 1000 + 300) : BEAT_MS;
     schedule(next);
@@ -83,6 +84,36 @@
     pill.style.outline = last ? "2px solid #e8a79c" : "none";
   }
 
+  // YouTube in research mode: one video at a time. Suggestions are hidden, and a video stops at
+  // its end instead of starting the next one. See core/research.js for which pages are open.
+  const SUGGESTIONS = "#related,ytd-watch-next-secondary-results-renderer,.html5-endscreen,.ytp-ce-element,.ytp-fullscreen-grid";
+  let calmStyle = null;
+
+  function calmYouTube(res) {
+    const on = Boolean(res.research) && /(^|\.)youtube\.com$/.test(location.hostname);
+    if (on === Boolean(calmStyle)) return;
+    if (on) {
+      calmStyle = document.createElement("style");
+      calmStyle.setAttribute("data-earnit", "calm");
+      calmStyle.textContent = `${SUGGESTIONS}{display:none!important}`;
+      document.documentElement.appendChild(calmStyle);
+      document.addEventListener("timeupdate", stopAtEnd, true);
+    } else {
+      calmStyle.remove();
+      calmStyle = null;
+      document.removeEventListener("timeupdate", stopAtEnd, true);
+    }
+  }
+
+  // Stops just short of the end, because YouTube queues the next video once one has ended.
+  // Back at the start, so pressing play watches it again. Ads share the player and must run out.
+  function stopAtEnd({ target: video }) {
+    if (!(video instanceof HTMLVideoElement) || video.loop || video.paused || !Number.isFinite(video.duration)) return;
+    if (video.duration - video.currentTime > 0.6 || video.duration < 2 || !video.closest("#movie_player") || video.closest(".ad-showing")) return;
+    video.pause();
+    video.currentTime = 0;
+  }
+
   // Hovering the pill explains it: which rule, and where to earn more.
   function showCard() {
     if (!pill) return;
@@ -131,7 +162,11 @@
   window.addEventListener("pageshow", wake);
   // First check as early as possible so a gated page closes before it is used.
   chrome.runtime.sendMessage({ type: "tick", url: location.href, elapsedMs: 0 }).then(
-    (res) => res && showPill(res),
+    (res) => {
+      if (!res) return;
+      showPill(res);
+      calmYouTube(res);
+    },
     () => {}
   );
   wake();

@@ -4,13 +4,13 @@ import { normalizeSettings, pausesLeft, pauseEndsAt, prunePauseLog, defaultSetti
 
 test("settings fall back to defaults for unknown values", () => {
   assert.deepEqual(normalizeSettings({ pauseWaitSeconds: 7, pausesPerDay: 99 }), defaultSettings());
-  assert.deepEqual(normalizeSettings({ pauseWaitSeconds: 60, pausesPerDay: null }), { pauseWaitSeconds: 60, pausesPerDay: null, instagramResearch: false });
+  assert.deepEqual(normalizeSettings({ pauseWaitSeconds: 60, pausesPerDay: null }), { pauseWaitSeconds: 60, pausesPerDay: null, instagramResearch: false, youtubeResearch: false });
 });
 
 test("pauses left counts down and never goes negative", () => {
   assert.equal(pausesLeft({ pausesPerDay: 3 }, 1), 2);
   assert.equal(pausesLeft({ pausesPerDay: 1 }, 4), 0);
-  assert.equal(pausesLeft({ pausesPerDay: null, instagramResearch: false }, 10), null);
+  assert.equal(pausesLeft({ pausesPerDay: null }, 10), null);
 });
 
 test("pause lengths end at the right time", () => {

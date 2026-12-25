@@ -87,7 +87,7 @@ function pausedIds(state) {
 
 // ---------- Evaluation ----------
 
-/** `trail` is the tab's run of Instagram videos, for research mode. */
+/** `trail` is the tab's run of videos on a research site. */
 function evaluateUrl(state, url, trail, now = new Date()) {
   const host = hostFromUrl(url);
   if (!host) return { host: null, allowed: true };
@@ -97,11 +97,16 @@ function evaluateUrl(state, url, trail, now = new Date()) {
   return withResearch(state, url, trail, { host, ...result, runtime: rs });
 }
 
-function isResearching(state, url, trail) {
-  return Pauses.normalizeSettings(state.settings).instagramResearch && Research.isResearchPage(url, trail);
+/** Is research mode switched on for this site ("instagram", "youtube")? */
+function researchOn(state, site) {
+  return Boolean(site) && Pauses.normalizeSettings(state.settings)[Research.RESEARCH_SITES[site].setting];
 }
 
-/** Research mode keeps some Instagram pages open while it's locked, and free while Reward Time is running. */
+function isResearching(state, url, trail) {
+  return researchOn(state, Research.researchPlace(url)?.site) && Research.isResearchPage(url, trail);
+}
+
+/** Research mode keeps some pages of a site open while it's locked, and free while Reward Time is running. */
 function withResearch(state, url, trail, result) {
   if (!isResearching(state, url, trail)) return result;
   if (!result.allowed && Research.researchCanOpen(result.denials)) {
@@ -110,7 +115,7 @@ function withResearch(state, url, trail, result) {
   return result.spendRule ? { ...result, spendRule: null, research: true } : result;
 }
 
-// Each tab's run of Instagram videos. Kept in session storage because Chrome stops this worker when idle.
+// Each tab's run of videos on a research site. Kept in session storage because Chrome stops this worker when idle.
 const trails = new Map();
 const trailsLoaded = chrome.storage.session.get("researchTrails").then(({ researchTrails }) => {
   for (const [id, trail] of Object.entries(researchTrails || {})) trails.set(Number(id), trail);
@@ -325,8 +330,7 @@ const handlers = {
     const trail = await trailFor(sender.tab?.id);
     return withState((state) => {
       const r = evaluateUrl(state, url, trail);
-      const place = Research.instagramPlace(url)?.place || null;
-      const researchOn = Pauses.normalizeSettings(state.settings).instagramResearch;
+      const at = Research.researchPlace(url);
       const dayKey = todayKey();
       const rules = (r.matchingRules || []).map((rule) => ruleView(state, rule, dayKey));
       return {
@@ -335,9 +339,9 @@ const handlers = {
           allowed: r.allowed,
           reason: r.primaryDenial?.reason || null,
           research: r.allowed ? Boolean(r.research) : null,
-          // What the locked page offers instead, when research mode is on for this Instagram page.
-          lookup: researchOn && place && !r.allowed && Research.researchCanOpen(r.denials)
-            ? { place, pastLimit: Research.isPastLimit(trail, url), from: trail.from }
+          // What the locked page offers instead, when research mode is on for this site.
+          lookup: researchOn(state, at?.site) && !r.allowed && Research.researchCanOpen(r.denials)
+            ? { site: at.site, place: at.place, pastLimit: Research.isPastLimit(trail, url), from: trail.from }
             : null,
           primaryRuleId: r.primaryDenial?.rule.id || null,
           rules,
@@ -448,7 +452,7 @@ const handlers = {
           return { result: { ok: false, error: "Strict Mode is on, so pausing can only get stricter until it ends." } };
         }
         // Research mode opens part of a locked site, so it can be switched off here but not on.
-        if (next.instagramResearch && !current.instagramResearch) {
+        if (Object.values(Research.RESEARCH_SITES).some(({ setting }) => next[setting] && !current[setting])) {
           return { result: { ok: false, error: "Strict Mode is on, so research mode can't be turned on until it ends." } };
         }
       }
