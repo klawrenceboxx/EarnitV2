@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyActivity, currentEntry, makeRule, RuleType } from "../src/core/rules.js";
 import { normalizeSettings } from "../src/core/pauses.js";
 import {
-  emptyTrail, followTrail, isPastLimit, isResearchPage, profileUrl, researchCanOpen, researchPlace, searchUrl, singleShortUrl, VIDEOS_IN_A_ROW,
+  emptyTrail, followTrail, isPastLimit, isResearchPage, profileUrl, researchCanOpen, researchPlace, searchUrl, singleVideoUrl, VIDEOS_IN_A_ROW,
 } from "../src/core/research.js";
 
 const ig = (path) => `https://www.instagram.com${path}`;
@@ -102,11 +102,13 @@ test("YouTube videos count toward the limit by their id", () => {
   assert.equal(isPastLimit(followTrail(trail, yt("/results?search_query=x")), yt("/watch?v=next")), false);
 });
 
-test("YouTube lookups, and one Short in the ordinary player", () => {
+test("YouTube lookups, and one Short or reel on its own", () => {
   assert.equal(searchUrl("youtube", "study tips"), yt("/results?search_query=study%20tips"));
   assert.equal(profileUrl("youtube", "@some-one"), yt("/@some-one"));
   assert.equal(profileUrl("youtube", "study tips"), null);
-  assert.equal(singleShortUrl(yt("/shorts/abc?feature=share")), yt("/watch?v=abc"));
-  assert.equal(singleShortUrl(yt("/shorts")), null);
-  assert.equal(singleShortUrl(ig("/reels/abc/")), null);
+  assert.equal(singleVideoUrl(yt("/shorts/abc?feature=share")), yt("/watch?v=abc"));
+  assert.equal(singleVideoUrl(yt("/shorts")), null);
+  for (const path of ["/reel/abc/", "/duolingo/reel/abc/?igsh=1", "/reels/abc/"]) assert.equal(singleVideoUrl(ig(path)), ig("/p/abc/"), path);
+  for (const path of ["/reels/", "/reels/audio/123/", "/p/abc/", "/duolingo/"]) assert.equal(singleVideoUrl(ig(path)), null, path);
+  assert.equal(singleVideoUrl(yt("/watch?v=abc")), null);
 });

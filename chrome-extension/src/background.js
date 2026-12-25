@@ -228,8 +228,23 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 chrome.runtime.onStartup.addListener(() => chrome.idle.setDetectionInterval(IDLE_SECONDS));
 
 chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
-  if (frameId === 0) redirectIfBlocked(tabId, url);
+  if (frameId === 0) openAlone(tabId, url).then((moved) => moved || redirectIfBlocked(tabId, url));
 });
+
+/** In research mode, open a reel link as a single video before Instagram turns it into the Reels feed. */
+async function openAlone(tabId, url) {
+  const alone = Research.singleVideoUrl(url);
+  if (!alone || !Research.isResearchPage(url)) return false;
+  const trail = await visit(tabId, url);
+  const research = await withState((state) => ({ result: Boolean(evaluateUrl(state, url, trail).research) }));
+  if (!research) return false;
+  try {
+    await chrome.tabs.update(tabId, { url: alone });
+  } catch {
+    /* tab closed */
+  }
+  return true;
+}
 
 chrome.webNavigation.onHistoryStateUpdated.addListener(({ tabId, frameId, url }) => {
   if (frameId === 0) redirectIfBlocked(tabId, url);

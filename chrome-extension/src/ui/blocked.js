@@ -1,5 +1,5 @@
 import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals, requirementLeft, isTodos } from "./common.js";
-import { searchUrl, profileUrl, singleShortUrl, RESEARCH_SITES, VIDEOS_IN_A_ROW } from "../core/research.js";
+import { searchUrl, profileUrl, singleVideoUrl, RESEARCH_SITES, VIDEOS_IN_A_ROW } from "../core/research.js";
 
 const params = new URLSearchParams(location.search);
 const target = params.get("url") || "";
@@ -28,7 +28,7 @@ const lockedPlace = ({ site, place }) => {
 
 /** Research mode: look someone up from here, without passing through the feed. */
 function lookupCard({ site, pastLimit, from }) {
-  const short = singleShortUrl(target);
+  const alone = singleVideoUrl(target);
   const who = site === "youtube" ? "channel" : "profile";
   const input = h("input", { type: "text", "aria-label": `Search ${RESEARCH_SITES[site].name}`, placeholder: "A topic, or @someone", autocomplete: "off", style: "width:100%" });
   const err = h("p", { class: "error hidden", role: "alert" });
@@ -50,7 +50,7 @@ function lookupCard({ site, pastLimit, from }) {
     h("div", { class: "row" },
       h("button", { type: "submit", class: "btn secondary small" }, "Search"),
       h("button", { type: "button", class: "btn secondary small", onclick: profile }, `Open ${who}`),
-      short ? h("a", { class: "btn secondary small", href: short }, "Watch only this Short") : "",
+      alone && !pastLimit ? h("a", { class: "btn secondary small", href: alone }, `Watch only this ${site === "youtube" ? "Short" : "reel"}`) : "",
       pastLimit && from ? h("a", { class: "btn secondary small", href: from }, "Back to where you were") : ""),
     err);
 }

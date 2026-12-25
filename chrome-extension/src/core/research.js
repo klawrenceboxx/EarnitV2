@@ -52,7 +52,7 @@ function instagramPlace(url) {
   if (!first) return { place: Place.Home };
   const top = first.toLowerCase();
   if (VIDEO_PATHS.has(top)) return second ? { place: Place.Video, id: second } : { place: Place.Other };
-  if (top === "reels") return { place: Place.Reels };
+  if (top === "reels") return { place: Place.Reels, id: second === "audio" ? undefined : second };
   if (top === "explore") {
     return ["search", "tags"].includes(second?.toLowerCase()) ? { place: Place.Search } : { place: Place.Explore };
   }
@@ -144,8 +144,15 @@ export function profileUrl(site, text) {
   return researchPlace(url).place === Place.Profile ? url : null;
 }
 
-/** One Short in the ordinary player, where the next one isn't a swipe away. Null for other pages. */
-export function singleShortUrl(url) {
+/**
+ * One Short or reel on its own page, where the next one isn't a swipe away. Null for other pages.
+ * Instagram sends a /reel/ link that is opened directly on to /reels/, its endless feed; /p/ stays put.
+ */
+export function singleVideoUrl(url) {
   const at = researchPlace(url);
-  return at?.place === Place.Shorts && at.id ? `https://www.youtube.com/watch?v=${encodeURIComponent(at.id)}` : null;
+  if (!at?.id) return null;
+  const id = encodeURIComponent(at.id);
+  if (at.place === Place.Shorts) return `https://www.youtube.com/watch?v=${id}`;
+  if (at.place === Place.Reels || (at.site === "instagram" && /\/reel\//i.test(new URL(url).pathname))) return `https://www.instagram.com/p/${id}/`;
+  return null;
 }
