@@ -134,8 +134,10 @@ class EarnItAccessibilityService : AccessibilityService() {
                 launchPendingWebsiteBlock()
                 return
             }
-            if (websiteRedirectAttemptCount >= MAX_WEBSITE_REDIRECT_ATTEMPTS) {
-                cancelPendingWebsiteBlock()
+            // Leaving the site first is nicer, but not possible everywhere: an in-app tab or a scrolled page has
+            // no address bar to use. The block screen must come up either way.
+            if (websiteRedirectAttemptCount >= MAX_WEBSITE_REDIRECT_ATTEMPTS || !browserPageObserver.canRedirect(browserPackage, root)) {
+                launchPendingWebsiteBlock()
                 return
             }
             websiteRedirectAttemptCount += 1
