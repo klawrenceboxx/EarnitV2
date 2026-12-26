@@ -305,6 +305,11 @@ class EarnItAccessibilityService : AccessibilityService() {
             return
         }
 
+        if (foregroundPackage in PlanLockAllowedApps.neverBlocked(this)) {
+            stopActiveBlockedUsage()
+            return
+        }
+
         val deepWork = DeepWorkStore.load(this)
         if (deepWork.phase == DeepWorkPhase.Active || deepWork.displayPhase(SystemClock.elapsedRealtime(), eventAtMillis) == DeepWorkPhase.GoalComplete) {
             val deepWorkRule = deepWork.linkedRuleId?.let { EarnItRuleStore.findRule(this, it) }

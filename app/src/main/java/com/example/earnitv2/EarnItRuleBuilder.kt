@@ -381,15 +381,19 @@ internal fun RewardTargetPickerSurface(
             onSelect = { tab = it }
         )
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val neverBlocked = remember { PlanLockAllowedApps.neverBlocked(context) }
+    val lockableApps = remember(apps, neverBlocked) { apps.filter { it.packageName !in neverBlocked } }
     val total = selectedPackages.size + selectedDomains.size
     val lockLabel = if (total == 0) "Choose something to lock" else "Lock ${appsAndWebsitesCountLabel(selectedPackages.size, selectedDomains.size)}"
     if (tab == RewardTargetTab.Apps) {
         BuilderAppPickerSurface(
             title = "Choose what to lock", supportingText = null,
-            searchLabel = "Search apps", apps = apps, selectedPackages = selectedPackages,
+            searchLabel = "Search apps", apps = lockableApps, selectedPackages = selectedPackages,
             searchQuery = searchQuery, loading = loading, onSearchQueryChange = onSearchQueryChange,
             onToggleApp = onToggleApp, onSave = onSave, onBack = onBack,
-            multiSelect = multiSelect, saveLabel = lockLabel, saveEnabled = total > 0,
+            multiSelect = multiSelect, skippedBySelectAll = PlanLockAllowedApps.ALWAYS,
+            saveLabel = lockLabel, saveEnabled = total > 0,
             headerExtra = tabs, modifier = modifier
         )
     } else {
@@ -1175,6 +1179,8 @@ internal fun BuilderAppPickerSurface(
     onBack: () -> Unit = onSave,
     multiSelect: Boolean = true,
     disabledPackages: Set<String> = emptySet(),
+    /** Apps the "select all" boxes leave alone; they can still be picked one by one. */
+    skippedBySelectAll: Set<String> = emptySet(),
     saveLabel: String = "Save",
     saveEnabled: Boolean = true,
     headerExtra: (@Composable () -> Unit)? = null,
@@ -1256,7 +1262,7 @@ internal fun BuilderAppPickerSurface(
                 }
                 else -> groups.forEach { group ->
                     val isOpen = group.category in expanded
-                    val selectable = group.apps.filter { it.packageName !in disabledPackages }
+                    val selectable = group.apps.filter { it.packageName !in disabledPackages && it.packageName !in skippedBySelectAll }
                     val selectedInGroup = group.apps.count { it.packageName in selectedPackages }
                     item(key = "header_${group.label}") {
                         PickerCategoryHeader(
