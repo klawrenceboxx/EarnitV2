@@ -2,6 +2,7 @@ package com.kaleel.earnitv2
 
 import android.accessibilityservice.AccessibilityService
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -156,6 +157,9 @@ class EarnItAccessibilityService : AccessibilityService() {
             planLockCheckPending = false
             if (!PlanTomorrowStore.blocksEverything(this@EarnItAccessibilityService)) return
             if (!getSystemService(PowerManager::class.java).isInteractive) return
+            // Only alarms, calls and alerts show over the lock screen, and covering one leaves it ringing out of
+            // reach. Unlocking checks again.
+            if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
             val inFront = rootInActiveWindow?.packageName?.toString()
             if (inFront == null) {
                 planLockNoWindowCount += 1
@@ -371,7 +375,7 @@ class EarnItAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (foregroundPackage in PlanLockAllowedApps.neverBlocked(this)) {
+        if (foregroundPackage in PlanLockAllowedApps.neverBlocked(this) || isAlertOnLockScreen(foregroundPackage)) {
             stopUnlessStillInFront(foregroundPackage)
             return
         }
@@ -422,6 +426,10 @@ class EarnItAccessibilityService : AccessibilityService() {
         val primaryDenial = result.primaryDenial ?: return
         launchBlockedActivity(primaryDenial.rule, blockedApp.name, blockedApp.packageName, primaryDenial.reason)
     }
+
+    /** An alarm or message alert from a locked Clock or Messages app must stay reachable on the lock screen. */
+    private fun isAlertOnLockScreen(foregroundPackage: String): Boolean =
+        getSystemService(KeyguardManager::class.java).isKeyguardLocked && foregroundPackage in PlanLockAllowedApps.packages(this)
 
     /** A keyboard or volume panel over a locked app is not a reason to stop charging for it. */
     private fun stopUnlessStillInFront(eventPackage: String) {

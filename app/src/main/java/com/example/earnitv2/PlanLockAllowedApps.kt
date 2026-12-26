@@ -102,9 +102,12 @@ object PlanLockAllowedApps {
         }
         addAll(callingApps(context))
         attempt { Telephony.Sms.getDefaultSmsPackage(context)?.let(::add) }
+        // Every alarm app, not only the default: with two installed Android names neither.
+        attempt {
+            packageManager.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0).forEach { add(it.activityInfo.packageName) }
+        }
         listOf(
             Intent(Intent.ACTION_DIAL),
-            Intent(AlarmClock.ACTION_SHOW_ALARMS),
             Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")),
             Intent(Settings.ACTION_SETTINGS)
         ).forEach { intent -> attempt { defaultHandler(packageManager, intent)?.let(::add) } }
