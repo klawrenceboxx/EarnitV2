@@ -23,10 +23,14 @@ import java.util.Calendar
 
 class EarnItAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
-    private var lastBlockedLaunchAt = 0L
+    private val launchGate = BlockLaunchGate(BLOCKED_ACTIVITY_DEBOUNCE_MILLIS)
+    private val frontAppCheck = FrontAppCheck()
     private var activeBlockedPackage: String? = null
     private var activeBlockedAppName: String? = null
     private var activeBlockedDomain: String? = null
+    /** The app that has to stay in front for the charging to go on: the locked app, or the browser for a website. */
+    private val activeFrontPackage: String?
+        get() = if (activeBlockedDomain != null) ChromeBrowserAdapter.CHROME_PACKAGE else activeBlockedPackage
     private var activeRule: EarnItRuleStore.Rule? = null
     private val usageClock = ProtectedUsageClock()
     private var handoffTracker: TrackedAppHandoffTracker? = null
@@ -48,6 +52,7 @@ class EarnItAccessibilityService : AccessibilityService() {
             if (intent?.action == Intent.ACTION_USER_PRESENT) {
                 UnlockMilestoneStore.onUnlock(context)
                 schedulePlanLockCheck()
+                scheduleFrontCheck()
             }
         }
     }
@@ -76,6 +81,9 @@ class EarnItAccessibilityService : AccessibilityService() {
         override fun run() {
             val rootPackage = rootInActiveWindow?.packageName?.toString()
             if (rootPackage == null || !browserPageObserver.isSupportedBrowser(rootPackage)) {
+                if (rootPackage != null && frontAppCheck.isDue(rootPackage)) {
+                    enforceApp(EarnItRuleStore.getRules(this@EarnItAccessibilityService), rootPackage)
+                }
                 if (foregroundRecheckCount < MAX_FOREGROUND_RECHECKS) {
                     foregroundRecheckCount += 1
                     handler.postDelayed(this, BROWSER_RETRY_DELAY_MILLIS)
@@ -163,6 +171,12 @@ class EarnItAccessibilityService : AccessibilityService() {
     private val consumeRunnable = object : Runnable {
         override fun run() {
             consumeActiveBlockedUsage()
+            val inFront = rootInActiveWindow?.packageName?.toString()
+            if (inFront != null && inFront != activeFrontPackage) {
+                clearActiveBlockedApp()
+                scheduleFrontCheck(0L)
+                return
+            }
             val packageName = activeBlockedPackage
             val blockedAppName = activeBlockedAppName
             if (packageName != null && blockedAppName != null) {
@@ -178,8 +192,7 @@ class EarnItAccessibilityService : AccessibilityService() {
                             redirectWebsiteThenLaunchBlocked(
                                 result.primaryDenial.rule,
                                 domain,
-                                result.primaryDenial.reason,
-                                ignoreDebounce = true
+                                result.primaryDenial.reason
                             )
                         } else {
                             launchBlockedActivity(
@@ -212,6 +225,16 @@ class EarnItAccessibilityService : AccessibilityService() {
         DeepWorkEndScheduler.finishOrReschedule(this)
         PlanTomorrowReminder.onPlanOverdue = { handler.post(::lockCurrentAppForMissedPlan) }
         schedulePlanLockCheck()
+        // Turned on, restarted or updated with a locked app already open: no event will say so.
+        scheduleFrontCheck()
+    }
+
+    /** Checks whatever is really in front, whether or not it sent an event. */
+    private fun scheduleFrontCheck(delayMillis: Long = BROWSER_RETRY_DELAY_MILLIS) {
+        frontAppCheck.forget()
+        foregroundRecheckCount = 0
+        handler.removeCallbacks(foregroundWindowRecheckRunnable)
+        handler.postDelayed(foregroundWindowRecheckRunnable, delayMillis)
     }
 
     /** At the deadline: an app that is already open sends no window change to react to. */
@@ -224,7 +247,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         when {
             isEarnItPackage(inFront, packageName) -> Unit
             browserPageObserver.isSupportedBrowser(inFront) -> foregroundWindowRecheckRunnable.run()
-            else -> handleForegroundApp(EarnItRuleStore.getRules(this), inFront)
+            else -> enforceApp(EarnItRuleStore.getRules(this), inFront)
         }
     }
 
@@ -310,13 +333,19 @@ class EarnItAccessibilityService : AccessibilityService() {
             recentlyForegroundLogicalPackages = recentlyForegroundLogicalPackages
         )
 
+        enforceApp(rules, foregroundPackage)
+    }
+
+    /** Opens the block screen over [foregroundPackage], charges Reward Time for it, or leaves it alone. */
+    private fun enforceApp(rules: List<EarnItRuleStore.Rule>, foregroundPackage: String) {
+        frontAppCheck.checked(foregroundPackage)
         if (isEarnItPackage(foregroundPackage, packageName)) {
             stopActiveBlockedUsage()
             return
         }
 
         if (foregroundPackage in PlanLockAllowedApps.neverBlocked(this)) {
-            stopActiveBlockedUsage()
+            stopUnlessStillInFront(foregroundPackage)
             return
         }
 
@@ -347,7 +376,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         val result = evaluateAccess(rules, foregroundPackage)
         val blockedApp = rules.firstNotNullOfOrNull { it.blockedAppForPackage(foregroundPackage) }
         if (blockedApp == null) {
-            stopActiveBlockedUsage()
+            stopUnlessStillInFront(foregroundPackage)
             return
         }
 
@@ -364,6 +393,13 @@ class EarnItAccessibilityService : AccessibilityService() {
         stopActiveBlockedUsage()
         val primaryDenial = result.primaryDenial ?: return
         launchBlockedActivity(primaryDenial.rule, blockedApp.name, blockedApp.packageName, primaryDenial.reason)
+    }
+
+    /** A keyboard or volume panel over a locked app is not a reason to stop charging for it. */
+    private fun stopUnlessStillInFront(eventPackage: String) {
+        val charged = activeFrontPackage
+        if (charged != null && charged != eventPackage && rootInActiveWindow?.packageName?.toString() == charged) return
+        stopActiveBlockedUsage()
     }
 
     override fun onInterrupt() {
@@ -460,8 +496,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         browserRetryCount = 0
         val matchingDomain = rules.firstNotNullOfOrNull { it.blockedDomainForHost(page.normalizedHost) }
         if (matchingDomain == null) {
-            creditLatestProgress(rules)
-            handleForegroundApp(rules, browserPackage)
+            enforceApp(rules, browserPackage)
             return
         }
 
@@ -529,13 +564,12 @@ class EarnItAccessibilityService : AccessibilityService() {
     private fun redirectWebsiteThenLaunchBlocked(
         rule: EarnItRuleStore.Rule,
         domain: String,
-        reason: RuleAccessEvaluator.DenialReason,
-        ignoreDebounce: Boolean = false
+        reason: RuleAccessEvaluator.DenialReason
     ) {
         if (!websiteRedirectGate.begin(rule.id, domain)) return
         val browserPackage = activeBrowserPackage ?: ChromeBrowserAdapter.CHROME_PACKAGE
         val root = rootInActiveWindow
-        pendingWebsiteBlock = PendingWebsiteBlock(rule, domain, reason, ignoreDebounce)
+        pendingWebsiteBlock = PendingWebsiteBlock(rule, domain, reason)
         websiteRedirectAttemptCount = 0
         handler.removeCallbacks(websiteRedirectRetryRunnable)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -561,7 +595,8 @@ class EarnItAccessibilityService : AccessibilityService() {
             blockedAppName = websiteLabel(pending.domain),
             blockedAppPackage = null,
             reason = pending.reason,
-            ignoreDebounce = pending.ignoreDebounce,
+            // websiteRedirectGate already keeps this from opening twice, and the page is gone by now.
+            ignoreDebounce = true,
             blockedDomain = pending.domain
         )
     }
@@ -586,22 +621,6 @@ class EarnItAccessibilityService : AccessibilityService() {
         activeBrowserPackage = null
         browserRetryCount = 0
         browserPageObserver.clear()
-    }
-
-    private fun handleForegroundApp(rules: List<EarnItRuleStore.Rule>, foregroundPackage: String) {
-        val result = evaluateAccess(rules, foregroundPackage)
-        val blockedApp = rules.firstNotNullOfOrNull { it.blockedAppForPackage(foregroundPackage) }
-        if (blockedApp == null) {
-            stopActiveBlockedUsage()
-        } else if (result.allowed) {
-            result.spendRule?.let { startActiveBlockedUsage(it, blockedApp.packageName, blockedApp.name) }
-                ?: stopActiveBlockedUsage()
-        } else {
-            stopActiveBlockedUsage()
-            result.primaryDenial?.let {
-                launchBlockedActivity(it.rule, blockedApp.name, blockedApp.packageName, it.reason)
-            }
-        }
     }
 
     private fun startActiveBlockedUsage(rule: EarnItRuleStore.Rule, blockedApp: EarnItRuleStore.RuleApp) {
@@ -878,10 +897,15 @@ class EarnItAccessibilityService : AccessibilityService() {
         ignoreDebounce: Boolean = false,
         blockedDomain: String? = null
     ) {
-        if (!ignoreDebounce && !canLaunchBlockedActivity()) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val waitMillis = if (ignoreDebounce) 0L else launchGate.waitMillis(nowElapsed)
+        if (waitMillis > 0L) {
+            scheduleFrontCheck(waitMillis)
+            return
+        }
 
-        lastBlockedLaunchAt = System.currentTimeMillis()
-        AnalyticsEventStore.recordBlockedAttempt(this, rule.id, lastBlockedLaunchAt)
+        launchGate.launched(nowElapsed)
+        AnalyticsEventStore.recordBlockedAttempt(this, rule.id, System.currentTimeMillis())
         PostHog.capture(
             "blocked_access_attempted",
             properties = mapOf(
@@ -908,11 +932,6 @@ class EarnItAccessibilityService : AccessibilityService() {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         startActivity(intent)
-    }
-
-    private fun canLaunchBlockedActivity(): Boolean {
-        val elapsedMillis = System.currentTimeMillis() - lastBlockedLaunchAt
-        return elapsedMillis > BLOCKED_ACTIVITY_DEBOUNCE_MILLIS
     }
 
     private fun Calendar.toEarnItDay(): Int {
@@ -953,8 +972,7 @@ class EarnItAccessibilityService : AccessibilityService() {
     private data class PendingWebsiteBlock(
         val rule: EarnItRuleStore.Rule,
         val domain: String,
-        val reason: RuleAccessEvaluator.DenialReason,
-        val ignoreDebounce: Boolean
+        val reason: RuleAccessEvaluator.DenialReason
     )
 }
 
