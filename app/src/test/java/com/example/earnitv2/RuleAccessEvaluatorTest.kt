@@ -222,24 +222,6 @@ class RuleAccessEvaluatorTest {
         assertNull(denial)
     }
 
-    @Test
-    fun enabledEarnRewardConflict_secondRuleIsDisabledByNormalization() {
-        val normalized = listOf(earnRule(id = "one"), earnRule(id = "two")).normalizeForTest()
-
-        assertTrue(normalized.first { it.id == "one" }.enabled)
-        assertFalse(normalized.first { it.id == "two" }.enabled)
-    }
-
-    private fun List<EarnItRuleStore.Rule>.normalizeForTest(): List<EarnItRuleStore.Rule> {
-        val claimed = mutableSetOf<String>()
-        return map { rule ->
-            if (!rule.enabled || rule.type != EarnItRuleStore.RuleType.EarnRewardTime) return@map rule
-            val conflict = rule.blockedApps.any { it.packageName in claimed }
-            rule.blockedApps.forEach { claimed += it.packageName }
-            if (conflict) rule.copy(enabled = false) else rule
-        }
-    }
-
     private fun app(packageName: String, name: String = packageName): EarnItRuleStore.RuleApp {
         return EarnItRuleStore.RuleApp(packageName, name)
     }

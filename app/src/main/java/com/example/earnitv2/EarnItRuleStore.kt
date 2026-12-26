@@ -221,7 +221,6 @@ object EarnItRuleStore {
             .map { it.copy(blockedDomains = it.normalizedBlockedDomains) }
             .filter { it.blockedApps.isNotEmpty() || it.normalizedBlockedDomains.isNotEmpty() }
             .distinctBy { it.id }
-            .withoutEnabledEarnRewardConflicts()
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_RULES, encodeRules(cleanRules))
@@ -622,23 +621,6 @@ object EarnItRuleStore {
                 )
             }
             .distinctBy { it.id }
-    }
-
-    private fun List<Rule>.withoutEnabledEarnRewardConflicts(): List<Rule> {
-        val claimedRewardPackages = mutableSetOf<String>()
-        val claimedRewardDomains = mutableSetOf<String>()
-        return map { rule ->
-            if (!rule.enabled || rule.type != RuleType.EarnRewardTime) return@map rule
-            val conflicts = rule.blockedApps.any { it.packageName in claimedRewardPackages } ||
-                rule.normalizedBlockedDomains.any { domain ->
-                    claimedRewardDomains.any { claimed ->
-                        DomainMatcher.matches(claimed, domain) || DomainMatcher.matches(domain, claimed)
-                    }
-                }
-            rule.blockedApps.forEach { claimedRewardPackages += it.packageName }
-            claimedRewardDomains += rule.normalizedBlockedDomains
-            if (conflicts) rule.copy(enabled = false) else rule
-        }
     }
 
     private fun encodeField(value: String): String {
