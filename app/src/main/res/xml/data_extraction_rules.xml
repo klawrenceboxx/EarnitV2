@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cloud Sync sign-in tokens must never leave the device through backup or device transfer. -->
+<!-- Cloud Sync sign-in tokens must never leave the device through backup or device transfer.
+     Strict Mode stays behind too: its PIN is tied to a key that only this phone has, so a restored
+     copy would refuse the right PIN and could never be turned off. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="earnit_cloud_sync.xml" />
         <exclude domain="sharedpref" path="earnit_remote_ledger.xml" />
+        <exclude domain="sharedpref" path="earnit_strict_mode_pin_v1.xml" />
+        <exclude domain="sharedpref" path="earnit_rule_strict_mode_v2.xml" />
+        <exclude domain="sharedpref" path="earnit_strict_mode.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="earnit_cloud_sync.xml" />
         <exclude domain="sharedpref" path="earnit_remote_ledger.xml" />
+        <exclude domain="sharedpref" path="earnit_strict_mode_pin_v1.xml" />
+        <exclude domain="sharedpref" path="earnit_rule_strict_mode_v2.xml" />
+        <exclude domain="sharedpref" path="earnit_strict_mode.xml" />
     </device-transfer>
 </data-extraction-rules>
