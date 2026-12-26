@@ -101,7 +101,9 @@ export function createSync({ withState, backend }) {
       }
       const localPayloads = Object.fromEntries(state.rules.filter((r) => !unreadable.has(r.id)).map((r) => [r.id, payloadText(r)]));
       const journal = Object.fromEntries(Object.entries(state.sync.journal || {}).filter(([id]) => !unreadable.has(id)));
-      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses, state.remoteStrict)).map((r) => r.id));
+      // Only this browser's own Strict Mode holds back remote edits. The phone guards its rules itself, and
+      // what we know of its Strict Mode is one pass old: using it here undid edits made right after it ended.
+      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses)).map((r) => r.id));
       const plan = planRules({ localPayloads, journal, remote, now: Date.now(), deviceId: state.sync.deviceId, protectedIds });
 
       for (const rec of plan.applyUpserts) {
