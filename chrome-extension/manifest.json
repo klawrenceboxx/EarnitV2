@@ -13,7 +13,7 @@
   },
   "options_page": "src/ui/options.html",
   "background": { "service_worker": "src/background.js", "type": "module" },
-  "permissions": ["storage", "tabs", "webNavigation", "alarms", "idle", "favicon"],
+  "permissions": ["storage", "tabs", "webNavigation", "alarms", "idle", "favicon", "scripting"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["src/content.js"], "run_at": "document_start", "all_frames": false }

@@ -2,6 +2,11 @@
 // Time only counts while this tab is visible and its window has focus.
 (() => {
   if (window.top !== window) return; // top frame only
+  // The service worker puts this script back into open tabs. Two copies would count time twice. (After an
+  // update the new copy runs in a world of its own, so the old, cut-off one doesn't stop it.)
+  if (globalThis.earnitRunning) return;
+  globalThis.earnitRunning = true;
+  document.querySelectorAll("[data-earnit]").forEach((el) => el.remove()); // left behind by that old copy
   const BEAT_MS = 5000;
   let lastAt = null; // when the current focused stretch was last reported
   let timer = null;

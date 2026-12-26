@@ -217,7 +217,16 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("src/ui/options.html?welcome=1") });
   }
+  await startInOpenTabs();
 });
+
+/** Tabs that were already open have no content script after an install, and a cut-off one after an update. */
+async function startInOpenTabs() {
+  const open = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"], discarded: false });
+  await Promise.all(open.map(({ id }) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["src/content.js"] }).catch(() => {}) // e.g. the Web Store
+  ));
+}
 
 chrome.runtime.onStartup.addListener(() => chrome.idle.setDetectionInterval(IDLE_SECONDS));
 

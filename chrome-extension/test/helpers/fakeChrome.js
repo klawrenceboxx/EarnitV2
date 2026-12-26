@@ -87,7 +87,9 @@ export function startPage({ url = "https://www.youtube.com/watch?v=a", reply }) 
     clearTimeout: (t) => { page.timers = page.timers.filter((x) => x !== t); },
     chrome: { runtime: { id: "x", sendMessage: async (m) => { page.ticks.push({ ...m, at: page.now }); return reply(m, page); } } },
   };
-  vm.runInNewContext(readFileSync(new URL("src/content.js", EXT), "utf8"), sandbox);
+  vm.createContext(sandbox);
+  page.inject = () => vm.runInContext(readFileSync(new URL("src/content.js", EXT), "utf8"), sandbox);
+  page.inject();
   page.fire = async (t) => { for (const f of on[t] || []) f({}); await new Promise((r) => setImmediate(r)); };
   page.advance = async (ms) => {
     const end = page.now + ms;
