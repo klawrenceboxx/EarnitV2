@@ -45,9 +45,13 @@ internal object RuleRestrictionPolicy {
                 if (proposed.enabled) RestrictionClassification.Stricter else RestrictionClassification.LessRestrictive
             )
         }
+        val counting = countedWebsites(current)
+        val wouldCount = countedWebsites(proposed)
+        compareSets(wouldCount, counting, RestrictionReason.EarnAppsRemoved, RestrictionReason.EarnAppsAdded, changes)
         when (current.type) {
             EarnItRuleStore.RuleType.EarnRewardTime -> {
-                compareSets(current.earnAppPackages, proposed.earnAppPackages, RestrictionReason.EarnAppsAdded, RestrictionReason.EarnAppsRemoved, changes)
+                // The other way round from locked apps: one more way to earn makes the Rule easier.
+                compareSets(proposed.earnAppPackages, current.earnAppPackages, RestrictionReason.EarnAppsRemoved, RestrictionReason.EarnAppsAdded, changes)
                 if (current.rewardSecondsPerProductiveSecond != proposed.rewardSecondsPerProductiveSecond) {
                     val weaker = proposed.rewardSecondsPerProductiveSecond > current.rewardSecondsPerProductiveSecond
                     changes += RestrictionDimension(
@@ -68,6 +72,12 @@ internal object RuleRestrictionPolicy {
         fun appOnly(rule: EarnItRuleStore.Rule) = kept.filter { rule.appWebsites[it] == AppWebsites.APP_ONLY }.toSet()
         compareSets(appOnly(proposed), appOnly(current), RestrictionReason.WebsitesAdded, RestrictionReason.WebsitesRemoved, out)
     }
+
+    /** Websites whose time counts next to an earn or required app. Counting one more makes the Rule easier. */
+    private fun countedWebsites(rule: EarnItRuleStore.Rule): Set<Pair<String, String>> =
+        (rule.earnAppPackages + rule.requirements.map { it.app.packageName }).mapNotNull { packageName ->
+            rule.appWebsites[packageName]?.takeIf { it != AppWebsites.APP_ONLY }?.let { packageName to it }
+        }.toSet()
 
     private fun compareRequirements(current: EarnItRuleStore.Rule, proposed: EarnItRuleStore.Rule, out: MutableList<RestrictionDimension>) {
         val before = current.requirements.associate { it.app.packageName to it.requiredSeconds }
