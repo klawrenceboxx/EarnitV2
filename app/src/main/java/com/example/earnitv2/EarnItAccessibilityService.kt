@@ -209,6 +209,7 @@ class EarnItAccessibilityService : AccessibilityService() {
             )
             unlockReceiverRegistered = true
         }
+        DeepWorkEndScheduler.finishOrReschedule(this)
         PlanTomorrowReminder.onPlanOverdue = { handler.post(::lockCurrentAppForMissedPlan) }
         schedulePlanLockCheck()
     }
@@ -225,6 +226,15 @@ class EarnItAccessibilityService : AccessibilityService() {
             browserPageObserver.isSupportedBrowser(inFront) -> foregroundWindowRecheckRunnable.run()
             else -> handleForegroundApp(EarnItRuleStore.getRules(this), inFront)
         }
+    }
+
+    private val deepWorkEndRunnable = Runnable { DeepWorkEndScheduler.finishOrReschedule(this) }
+
+    /** Exact while the phone is in use; the alarm covers the rest. */
+    private fun scheduleDeepWorkEnd(session: DeepWorkSession) {
+        val delay = deepWorkMillisUntilGoal(session, SystemClock.elapsedRealtime(), System.currentTimeMillis()) ?: return
+        handler.removeCallbacks(deepWorkEndRunnable)
+        handler.postDelayed(deepWorkEndRunnable, delay)
     }
 
     private fun schedulePlanLockCheck(delayMillis: Long = PLAN_LOCK_DELAY_MILLIS) {
@@ -310,8 +320,10 @@ class EarnItAccessibilityService : AccessibilityService() {
             return
         }
 
+        DeepWorkStore.finishIfGoalReached(this)
         val deepWork = DeepWorkStore.load(this)
-        if (deepWork.phase == DeepWorkPhase.Active || deepWork.displayPhase(SystemClock.elapsedRealtime(), eventAtMillis) == DeepWorkPhase.GoalComplete) {
+        if (deepWork.phase == DeepWorkPhase.Active) {
+            scheduleDeepWorkEnd(deepWork)
             val deepWorkRule = deepWork.linkedRuleId?.let { EarnItRuleStore.findRule(this, it) }
             val deepWorkBlockedApp = deepWorkRule?.blockedAppForPackage(foregroundPackage)
             if (deepWorkRule != null && deepWorkBlockedApp != null) {
@@ -361,6 +373,7 @@ class EarnItAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         PlanTomorrowReminder.onPlanOverdue = null
         handler.removeCallbacks(planLockRunnable)
+        handler.removeCallbacks(deepWorkEndRunnable)
         handler.removeCallbacks(foregroundWindowRecheckRunnable)
         handler.removeCallbacks(websiteRedirectRetryRunnable)
         pendingWebsiteBlock = null
@@ -452,10 +465,10 @@ class EarnItAccessibilityService : AccessibilityService() {
             return
         }
 
+        DeepWorkStore.finishIfGoalReached(this)
         val deepWork = DeepWorkStore.load(this)
         val deepWorkRule = deepWork.linkedRuleId?.let { id -> rules.firstOrNull { it.id == id } }
-        if ((deepWork.phase == DeepWorkPhase.Active ||
-                deepWork.displayPhase(SystemClock.elapsedRealtime(), System.currentTimeMillis()) == DeepWorkPhase.GoalComplete) &&
+        if (deepWork.phase == DeepWorkPhase.Active &&
             deepWorkRule?.blockedDomainForHost(page.normalizedHost) != null
         ) {
             stopActiveBlockedUsage()

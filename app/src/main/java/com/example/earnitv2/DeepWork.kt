@@ -180,14 +180,38 @@ object DeepWorkStore {
             null
         }
         if (previousFilter != null) {
-            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            // Not FILTER_NONE: that also mutes alarms and every call. This follows the user's own exceptions.
+            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         }
         return session.copy(
             phase = DeepWorkPhase.Active,
             startedElapsedRealtime = SystemClock.elapsedRealtime(),
             startedWallClock = System.currentTimeMillis(),
             previousInterruptionFilter = previousFilter
-        ).also { save(context, it) }
+        ).also {
+            save(context, it)
+            DeepWorkEndScheduler.schedule(context, it)
+        }
+    }
+
+    /** Ends a session whose goal passed while EarnIt was closed. True when there was one to end. */
+    @Synchronized
+    fun finishIfGoalReached(context: Context): Boolean {
+        val session = load(context)
+        if (session.phase != DeepWorkPhase.GoalComplete) return false
+        val elapsed = eligibleDeepWorkSeconds(
+            session, session.elapsedSeconds(SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        )
+        PlannedBlockFocusCoordinator.finishDeepWorkSession(context, session, elapsed)
+        return true
+    }
+
+    /** Call once after a restart, before anything reads the session's elapsed time. */
+    @Synchronized
+    fun onReboot(context: Context) {
+        val session = load(context)
+        val rebased = deepWorkAfterReboot(session, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        if (rebased != session) save(context, rebased)
     }
 
     fun continueOpenEnded(
@@ -226,6 +250,7 @@ object DeepWorkStore {
             .putLong("last_completed_at", System.currentTimeMillis())
             .apply()
         save(context, DeepWorkSession())
+        DeepWorkEndScheduler.cancel(context)
         return creditedSeconds
     }
 }
