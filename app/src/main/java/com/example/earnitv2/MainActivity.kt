@@ -853,7 +853,8 @@ class MainActivity : ComponentActivity() {
             delayMillis = StrictModeStore.ACTIVATION_GRACE_MILLIS,
             deactivationWaitMillis = configuration.deactivationCountdownMillis.takeIf {
                 method in setOf(StrictModeProtectionMethod.Countdown, StrictModeProtectionMethod.Pin)
-            }
+            },
+            activeForMillis = configuration.timedDurationMillis.takeIf { configuration.durationType == StrictModeDurationType.Timed }
         )
         refreshStrictModeState()
     }
@@ -1928,7 +1929,8 @@ private fun GlobalStrictModeConfiguration.toLegacyStrictModeState(): StrictModeS
         activationGraceEndsAtMillis = activeFromMillis,
         activatedAtMillis = activeFromMillis?.takeIf { lifecycle != RuleStrictModeLifecycle.PendingActivation },
         deactivationStartedAtMillis = deactivationStartedAtMillis,
-        deactivationAvailableAtMillis = deactivationAvailableAtMillis
+        deactivationAvailableAtMillis = deactivationAvailableAtMillis,
+        expiresAtMillis = endsAtMillis
     )
 }
 

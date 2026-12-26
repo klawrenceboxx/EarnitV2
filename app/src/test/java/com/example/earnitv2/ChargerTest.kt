@@ -17,7 +17,7 @@ class ChargerTest {
         assertEquals(StrictModeProtectionMethod.Charger, restored.protectionMethod)
         assertTrue(restored.configurationComplete)
         assertFalse(f.persistence.configurations.orEmpty().contains("ChargerWait"))
-        assertEquals(11, f.persistence.configurations!!.split(FIELD).size)
+        assertEquals(12, f.persistence.configurations!!.split(FIELD).size) // 11 plus the end time, added last
     }
 
     @Test fun setupHasNoChargerDurationSelection() {
