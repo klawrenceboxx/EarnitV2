@@ -327,7 +327,8 @@ class EarnItAccessibilityService : AccessibilityService() {
             }
             handleBrowserForeground(rules, foregroundPackage)
             return
-        } else {
+        } else if (activeBrowserPackage == null || rootInActiveWindow?.packageName?.toString() != activeBrowserPackage) {
+            // A keyboard over Chrome also gets here, and is not leaving Chrome.
             clearBrowserObservation()
         }
 

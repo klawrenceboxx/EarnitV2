@@ -9,6 +9,10 @@ data class BrowserPage(val browserPackage: String, val normalizedHost: String)
 interface BrowserAdapter {
     fun supports(packageName: String): Boolean
     fun currentPage(root: AccessibilityNodeInfo?): BrowserPage?
+    /** A page is showing but its address isn't: scrolled down, or full screen. */
+    fun isAddressHidden(root: AccessibilityNodeInfo?): Boolean = false
+    /** Whether [redirectCurrentPageToPlaceholder] can work here. An in-app tab's address can't be edited. */
+    fun canRedirect(root: AccessibilityNodeInfo?): Boolean = true
     fun redirectCurrentPageToPlaceholder(root: AccessibilityNodeInfo?): Boolean
     fun isPlaceholderVisible(root: AccessibilityNodeInfo?): Boolean
 }
@@ -29,6 +33,15 @@ class ChromeBrowserAdapter : BrowserAdapter {
         }
         return boundedBreadthFirst(root)?.let { BrowserPage(CHROME_PACKAGE, it) }
     }
+
+    override fun isAddressHidden(root: AccessibilityNodeInfo?): Boolean {
+        root ?: return false
+        if (addressBarIds.any { root.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }) return false
+        return breadthFirst(root).any { it.isWebPage() }
+    }
+
+    override fun canRedirect(root: AccessibilityNodeInfo?): Boolean =
+        root?.findAccessibilityNodeInfosByViewId(addressBarIds.first())?.any { it.isEditable } == true
 
     override fun redirectCurrentPageToPlaceholder(root: AccessibilityNodeInfo?): Boolean {
         root ?: return false
@@ -61,20 +74,29 @@ class ChromeBrowserAdapter : BrowserAdapter {
     }
 
     private fun boundedBreadthFirst(root: AccessibilityNodeInfo): String? {
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var visited = 0
-        while (queue.isNotEmpty() && visited++ < MAX_FALLBACK_NODES) {
-            val node = queue.removeFirst()
+        breadthFirst(root).forEach { node ->
             val likelyAddressBar = node.isEditable || node.viewIdResourceName?.contains("url_bar") == true
             if (likelyAddressBar && node.isFocused) return null
             if (likelyAddressBar) {
                 parseAddressBarText(node.text?.toString() ?: node.contentDescription?.toString())?.let { return it }
             }
-            repeat(node.childCount) { index -> node.getChild(index)?.let(queue::addLast) }
         }
         return null
     }
+
+    /** Chrome's own views. The page itself is not searched: a text box on it is not the address bar. */
+    private fun breadthFirst(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < MAX_FALLBACK_NODES) {
+            val node = queue.removeFirst()
+            yield(node)
+            if (!node.isWebPage()) repeat(node.childCount) { index -> node.getChild(index)?.let(queue::addLast) }
+        }
+    }
+
+    private fun AccessibilityNodeInfo.isWebPage() = className?.toString() == "android.webkit.WebView"
 
     companion object {
         const val CHROME_PACKAGE = "com.android.chrome"
@@ -89,21 +111,34 @@ class ChromeBrowserAdapter : BrowserAdapter {
     }
 }
 
-/** Holds only a configured-domain match and always clears it when Chrome is left. */
+/** The page in front, cleared when Chrome is left. */
 class CurrentBrowserPageObserver(
     private val adapters: List<BrowserAdapter> = listOf(ChromeBrowserAdapter())
 ) {
     private var page: BrowserPage? = null
+    private var lastRead: BrowserPage? = null
+    private var lastReadWindowId = -1
 
-    fun observe(packageName: String, root: AccessibilityNodeInfo?): BrowserPage? {
+    /**
+     * Scrolling hides the address, and going to another site or tab shows it again. So while it is
+     * hidden, the page is still the one last read in that window.
+     */
+    fun observe(packageName: String, root: AccessibilityNodeInfo?, windowId: Int = root?.windowId ?: -1): BrowserPage? {
         val adapter = adapters.firstOrNull { it.supports(packageName) }
-        page = adapter?.currentPage(root)
+        val read = adapter?.currentPage(root)
+        if (read != null) {
+            lastRead = read
+            lastReadWindowId = windowId
+        }
+        page = read ?: lastRead?.takeIf { windowId == lastReadWindowId && adapter?.isAddressHidden(root) == true }
         return page
     }
 
     fun clear() { page = null }
     fun current(): BrowserPage? = page
     fun isSupportedBrowser(packageName: String): Boolean = adapters.any { it.supports(packageName) }
+    fun canRedirect(packageName: String, root: AccessibilityNodeInfo?): Boolean =
+        adapters.firstOrNull { it.supports(packageName) }?.canRedirect(root) == true
     fun redirectCurrentPageToPlaceholder(packageName: String, root: AccessibilityNodeInfo?): Boolean =
         adapters.firstOrNull { it.supports(packageName) }
             ?.redirectCurrentPageToPlaceholder(root) == true
