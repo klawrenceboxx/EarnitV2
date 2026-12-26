@@ -59,7 +59,7 @@ test("Strict Mode from the phone protects Chrome until the phone turns it off", 
   const on = S.remoteFromRows([
     { record_id: "android:p1", platform: "android", deleted: false, updated_at_ms: 5, payload: { v: 1, protecting: true } },
     { record_id: "android:p2", platform: "android", deleted: false, updated_at_ms: 9, payload: { v: 1, protecting: false } },
-  ]);
+  ], 10);
   assert.equal(on.protecting, true);
   assert.equal(on.since, 5);
   const rule = { id: "r", enabled: true };

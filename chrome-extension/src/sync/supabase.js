@@ -63,7 +63,7 @@ export class SupabaseBackend {
   fetchStrict(session) {
     return this.call(
       "GET",
-      "/rest/v1/sync_records?select=record_id,payload,updated_at_ms,deleted,platform&collection=eq.strict",
+      "/rest/v1/sync_records?select=record_id,payload,updated_at_ms,server_updated_at,deleted,platform&collection=eq.strict",
       { token: session.accessToken }
     );
   }
