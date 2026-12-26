@@ -191,7 +191,6 @@ class MainActivity : ComponentActivity() {
     private var usageStatusMessage by mutableStateOf("")
     private var ruleStatusMessage by mutableStateOf("")
     private var accessibilityServiceEnabled by mutableStateOf(false)
-    private var manageRulesOpen by mutableStateOf(false)
     private var selectedRuleDetailId by mutableStateOf<String?>(null)
     private var settingsOpen by mutableStateOf(false)
     private var analyticsOpen by mutableStateOf(false)
@@ -379,7 +378,6 @@ class MainActivity : ComponentActivity() {
                             ruleStatusMessage = ruleStatusMessage,
                             accessibilityServiceEnabled = accessibilityServiceEnabled,
                             showDeveloperTools = isDebugBuild(),
-                            manageRulesOpen = manageRulesOpen,
                             pauseExpirations = pauseExpirations,
                             selectedRuleDetailId = selectedRuleDetailId,
                             settingsOpen = settingsOpen,
@@ -545,7 +543,6 @@ class MainActivity : ComponentActivity() {
                             onResumeRule = ::resumeRule,
                             onPauseTimerTick = ::refreshDashboardState,
                             onDeleteRule = ::deleteRule,
-                            onToggleManageRules = { manageRulesOpen = !manageRulesOpen },
                             onOpenRuleDetail = ::openRuleDetail,
                             onBackFromRuleDetail = { selectedRuleDetailId = null },
                             onCancelEditingRule = ::exitBuilderFromFirstStage,
@@ -1154,7 +1151,6 @@ class MainActivity : ComponentActivity() {
         analyticsAppPackage = null
         selectedRuleDetailId = null
         builderStep = RuleBuilderStep.Earn
-        manageRulesOpen = false
         unavailableRuleType = null
         builderEntryContext = null
         builderReturnRuleDetailId = null
@@ -1186,7 +1182,6 @@ class MainActivity : ComponentActivity() {
         ruleTypeSelectionOpen = false
         unavailableRuleType = null
         builderStep = if (rule.type == EarnItRuleStore.RuleType.ScheduledBlock) RuleBuilderStep.Reward else RuleBuilderStep.Earn
-        manageRulesOpen = false
         editingRuleTemplate = rule
         builderEntryContext = entryContext
         builderReturnRuleDetailId = if (entryContext == RuleBuilderEntryContext.Edit) rule.id else null
@@ -1973,7 +1968,6 @@ internal fun Dashboard(
     ruleStatusMessage: String,
     accessibilityServiceEnabled: Boolean,
     showDeveloperTools: Boolean,
-    manageRulesOpen: Boolean,
     pauseExpirations: Map<String, Long>,
     strictModeOpen: Boolean,
     strictModeState: StrictModeState,
@@ -2070,7 +2064,6 @@ internal fun Dashboard(
     onResumeRule: (EarnItRuleStore.Rule) -> Unit,
     onPauseTimerTick: () -> Unit,
     onDeleteRule: (EarnItRuleStore.Rule) -> Unit,
-    onToggleManageRules: () -> Unit,
     onOpenRuleDetail: (String) -> Unit,
     onBackFromRuleDetail: () -> Unit,
     onCancelEditingRule: () -> Unit,
@@ -2304,7 +2297,6 @@ internal fun Dashboard(
             EarnItHome(
                 rules = homeRules,
                 permissionState = permissionState,
-                manageRulesOpen = manageRulesOpen,
                 deepWorkActive = deepWorkSession.phase != DeepWorkPhase.Inactive,
                 deepWorkPremium = featurePolicy.canUse(PremiumFeature.DeepWork),
                 onOpenDeepWork = onOpenDeepWork,
@@ -2314,11 +2306,7 @@ internal fun Dashboard(
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onContinueSetup = onContinueSetup,
                 onOpenSettings = onOpenSettings,
-                onToggleManageRules = onToggleManageRules,
                 onOpenRuleDetail = onOpenRuleDetail,
-                onEditRule = onEditRule,
-                onToggleRuleEnabled = onToggleRuleEnabled,
-                onDeleteRule = onDeleteRule,
                 modifier = modifier
             )
             if (deepWorkSetupOpen) {
@@ -2785,7 +2773,6 @@ fun DashboardPreview() {
             ruleStatusMessage = "1 rule saved. Enabled.",
             accessibilityServiceEnabled = true,
             showDeveloperTools = true,
-            manageRulesOpen = false,
             pauseExpirations = emptyMap(),
             strictModeOpen = false,
             strictModeState = StrictModeState(),
@@ -2881,7 +2868,6 @@ fun DashboardPreview() {
             onResumeRule = {},
             onPauseTimerTick = {},
             onDeleteRule = {},
-            onToggleManageRules = {},
             onOpenRuleDetail = {},
             onBackFromRuleDetail = {},
             onCancelEditingRule = {},
