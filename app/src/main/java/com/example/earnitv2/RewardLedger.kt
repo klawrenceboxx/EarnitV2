@@ -50,7 +50,9 @@ object RewardLedger {
             return withRemote(context, rule, Snapshot(creditedSeconds, rewardIssuedSeconds, rewardConsumedSeconds))
         }
 
-        val updatedRewardIssuedSeconds = rewardIssuedSeconds + issueRewardSeconds(newlyEarnedSeconds, rule)
+        // Work from running totals: rounding each small credit down on its own would lose the remainder.
+        val updatedRewardIssuedSeconds = rewardIssuedSeconds +
+            newRewardSeconds(creditedSeconds, safeProductiveSeconds, rule.rewardSecondsPerProductiveSecond)
         prefs.edit()
             .putLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), safeProductiveSeconds)
             .putLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), updatedRewardIssuedSeconds)
@@ -474,10 +476,6 @@ object RewardLedger {
             .commit()
     }
 
-    private fun issueRewardSeconds(productiveSeconds: Long, rule: EarnItRuleStore.Rule): Long {
-        return productiveSeconds * rule.rewardSecondsPerProductiveSecond.coerceAtLeast(1) / 10L
-    }
-
     private fun ruleKey(rule: EarnItRuleStore.Rule, key: String): String {
         return "${rule.id}_$key"
     }
@@ -600,6 +598,11 @@ internal fun todayLedgerDay(): String = SimpleDateFormat("yyyyMMdd", Locale.US).
 
 internal fun deepWorkRewardSeconds(elapsedSeconds: Long, rewardSecondsPerProductiveSecond: Int): Long =
     elapsedSeconds.coerceAtLeast(0L) * rewardSecondsPerProductiveSecond.coerceAtLeast(1) / 10L
+
+/** Reward owed for the productive total moving from [fromSeconds] to [toSeconds]. Many small steps pay the same as one. */
+internal fun newRewardSeconds(fromSeconds: Long, toSeconds: Long, rewardSecondsPerProductiveSecond: Int): Long =
+    (deepWorkRewardSeconds(toSeconds, rewardSecondsPerProductiveSecond) -
+        deepWorkRewardSeconds(fromSeconds, rewardSecondsPerProductiveSecond)).coerceAtLeast(0L)
 
 internal fun shouldResetRuleLedger(
     storedDay: String?,
