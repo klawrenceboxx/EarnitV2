@@ -117,7 +117,7 @@ test("scheduled block outranks other denials and paused rules are skipped", () =
   assert.equal(r.primaryDenial.reason, DenialReason.OutOfRewardTime);
 });
 
-test("ledger resets on a new day and when the rule changes", () => {
+test("ledger resets on a new day and not when the rule changes", () => {
   const rule = earnRule();
   const ledger = {};
   run([rule], ledger, "duolingo.com", 600);
@@ -125,7 +125,7 @@ test("ledger resets on a new day and when the rule changes", () => {
   assert.equal(snapshot(currentEntry(ledger, rule, todayKey(tomorrow)), rule).productiveCreditedSeconds, 0);
   run([rule], ledger, "duolingo.com", 600);
   const edited = makeRule({ ...rule, rewardSecondsPerProductiveSecond: 5 });
-  assert.equal(snapshot(currentEntry(ledger, edited, todayKey(MON_10AM)), edited).productiveCreditedSeconds, 0);
+  assert.equal(snapshot(currentEntry(ledger, edited, todayKey(MON_10AM)), edited).productiveCreditedSeconds, 600);
 });
 
 test("sites not in any rule are always allowed", () => {

@@ -52,7 +52,7 @@ while Strict Mode is on. The settings are per browser and don't sync. See `src/c
 
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).
-- Balances reset at midnight and whenever a rule's sites, rate or schedule change (`RewardLedger.signature`).
+- Balances reset at midnight. Editing a rule keeps the time already earned and spent today.
 - Time only earns inside the rule's schedule.
 - When several rules match, the denial order is Scheduled → Daily commitment → Complete → Out of time (`RuleAccessEvaluator`).
 - Domain normalising/matching follows `BlockedDomain.kt` (`www.`/`m.` stripped, subdomains match).
