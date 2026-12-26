@@ -74,6 +74,16 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // The release build with its own app id, a debug key and no live services, for measuring speed.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            for (key in listOf("FEEDBACK_SUPABASE_URL", "FEEDBACK_SUPABASE_ANON_KEY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST")) {
+                buildConfigField("String", key, if (key == "POSTHOG_HOST") "\"https://benchmark.invalid\"" else "\"benchmark\"")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -96,7 +106,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.17.0"))
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-crashlytics")
-    implementation("com.posthog:posthog-android:3.+")
+    implementation("com.posthog:posthog-android:3.77.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
