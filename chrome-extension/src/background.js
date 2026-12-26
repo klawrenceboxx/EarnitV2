@@ -297,6 +297,8 @@ async function recheckAllTabs() {
 
 const handlers = {
   async tick({ url, elapsedMs }, sender) {
+    // Chrome loads likely next pages out of sight. Judging one here would replace the tab being used.
+    if (sender.documentLifecycle === "prerender") return { allowed: true };
     const tabId = sender.tab?.id;
     const seconds = Math.min(MAX_TICK_SECONDS, Math.max(0, Math.round((elapsedMs || 0) / 1000)));
     const idle = await chrome.idle.queryState(IDLE_SECONDS);
