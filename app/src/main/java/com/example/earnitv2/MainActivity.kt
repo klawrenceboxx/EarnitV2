@@ -750,6 +750,9 @@ class MainActivity : ComponentActivity() {
     private fun openAnalytics() {
         analyticsRange = defaultAnalyticsRange()
         analyticsAppPackage = null
+        // Start from now: this screen can outlive the day, and its saved numbers are from the last visit.
+        analyticsSelectedDate = LocalDate.now()
+        analyticsCache.clear()
         analyticsOpen = true
         loadAnalytics()
     }
