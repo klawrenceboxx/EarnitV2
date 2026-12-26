@@ -105,6 +105,22 @@ class EarnItAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** A locked target that is open for now is looked at again: a schedule can start, or a pause end, while it is used. */
+    private val openTargetRunnable = Runnable {
+        if (!getSystemService(PowerManager::class.java).isInteractive) return@Runnable
+        val inFront = rootInActiveWindow?.packageName?.toString()
+        when {
+            inFront == null -> watchOpenTarget()
+            browserPageObserver.isSupportedBrowser(inFront) -> foregroundWindowRecheckRunnable.run()
+            else -> enforceApp(EarnItRuleStore.getRules(this), inFront)
+        }
+    }
+
+    private fun watchOpenTarget() {
+        handler.removeCallbacks(openTargetRunnable)
+        handler.postDelayed(openTargetRunnable, OPEN_TARGET_CHECK_MILLIS)
+    }
+
     private val websiteRedirectRetryRunnable = object : Runnable {
         override fun run() {
             val pending = pendingWebsiteBlock ?: return
@@ -394,6 +410,7 @@ class EarnItAccessibilityService : AccessibilityService() {
                 startActiveBlockedUsage(spendRule, blockedApp)
             } else {
                 stopActiveBlockedUsage()
+                watchOpenTarget()
             }
             return
         }
@@ -418,6 +435,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         PlanTomorrowReminder.onPlanOverdue = null
         handler.removeCallbacks(planLockRunnable)
         handler.removeCallbacks(deepWorkEndRunnable)
+        handler.removeCallbacks(openTargetRunnable)
         handler.removeCallbacks(foregroundWindowRecheckRunnable)
         handler.removeCallbacks(websiteRedirectRetryRunnable)
         pendingWebsiteBlock = null
@@ -524,8 +542,13 @@ class EarnItAccessibilityService : AccessibilityService() {
         creditLatestProgress(rules)
         val result = evaluateDomainAccess(rules, page.normalizedHost)
         if (result.allowed) {
-            result.spendRule?.let { startActiveBlockedUsage(it, matchingDomain, matchingDomain, matchingDomain) }
-                ?: stopActiveBlockedUsage()
+            val spendRule = result.spendRule
+            if (spendRule != null) {
+                startActiveBlockedUsage(spendRule, matchingDomain, matchingDomain, matchingDomain)
+            } else {
+                stopActiveBlockedUsage()
+                watchOpenTarget()
+            }
             return
         }
         stopActiveBlockedUsage()
@@ -959,6 +982,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         const val CONSUMPTION_TICK_MILLIS = 1_000L
         const val BLOCKED_ACTIVITY_DEBOUNCE_MILLIS = 2_000L
         const val BROWSER_RETRY_DELAY_MILLIS = 200L
+        const val OPEN_TARGET_CHECK_MILLIS = 5_000L
         const val MAX_BROWSER_RETRIES = 6
         const val MAX_FOREGROUND_RECHECKS = 25
         const val WEBSITE_REDIRECT_RETRY_MILLIS = 200L
