@@ -16,7 +16,7 @@ All 2 Critical bugs and all High bugs but one are fixed here. The one left needs
 **Run the checks**
 
 - `./gradlew test`: 578 tests, all pass. One failed before this work.
-- `node --test chrome-extension/test/*.test.js`: 72 tests, all pass.
+- `node --test chrome-extension/test/*.test.js`: 74 tests, all pass.
 - `node scripts/blocking-checks.mjs`: 15 blocking checks on an emulator. All pass now; 11 failed on the old build.
 - Tests that need an emulator (`connectedAndroidTest`): 29 run, 6 fail. The same 6 failed before; they look for wording and layouts that have since changed. They are in `AnalyticsScreenTest`, `FeedbackScreenTest`, `PremiumScreenTest` (2) and `WebsitePickerTest` (2).
 
@@ -62,7 +62,7 @@ Allow Do Not Disturb access, start Deep Work with a goal and leave EarnIt. Calls
 
 | # | Bug and how to see it | Shown by | Fix |
 |---|---|---|---|
-| 11 | **Editing a rule refunded the day's spent time.** Spend it all, change the ratio, and it was back | Test | `ddcf989` |
+| 11 | **Editing a rule refunded the day's spent time.** Spend it all, change the ratio, and it was back. In Chrome this happened with time earned on the phone | Test | `ddcf989`, `5b75556` |
 | 12 | **Earning lost time to rounding.** Many short visits to an earn app paid less than one long one | Test | `29519c9` |
 | 13 | **Reward Time ran down while the phone slept.** 60 s asleep cost 61 s | Emulator, Test | `88dbedb` |
 | 14 | **A crashed earn app kept earning.** It earned 36 s in the 35 s after it died. The same for an app left open when the phone turns off | Emulator, New test | `78ec457` |
@@ -102,6 +102,7 @@ Also fixed: the insight that claimed EarnIt caused a change (`f67d78e`), whose t
 - Deep Work lets calls, alarms and priority contacts through.
 - When two rules lock the same app, both stay on and the app needs time in both. Chrome already worked this way.
 - Adding an earn app counts as loosening a rule. Two existing tests said the opposite, so they were changed.
+- Editing a rule keeps the time earned and spent that day. The extension used to clear both, and one test expected that.
 - The extension asks for one more permission, `scripting`, to reach tabs that are already open.
 
 ## High, waiting for a decision
