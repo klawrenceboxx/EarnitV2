@@ -21,6 +21,7 @@ object RewardLedger {
     private const val KEY_REQUIREMENT_PROGRESS_SECONDS = "requirement_progress_seconds"
     private const val KEY_TRACKED_HANDOFF_SECONDS = "tracked_handoff_seconds"
     private const val KEY_TRACKED_HANDOFF_CREDIT_CURSOR = "tracked_handoff_credit_cursor"
+    private const val KEY_REBASELINE_PENDING = "rebaseline_pending"
     private const val KEY_DEEP_WORK_CREDITED_SECONDS = "deep_work_credited_seconds"
     private const val KEY_DEEP_WORK_PROCESSED_SESSION_IDS = "deep_work_processed_session_ids"
 
@@ -44,6 +45,14 @@ object RewardLedger {
         val rewardIssuedSeconds = prefs.getLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), 0L)
         val rewardConsumedSeconds = prefs.getLong(ruleKey(rule, KEY_REWARD_CONSUMED_SECONDS), 0L)
         val safeProductiveSeconds = productiveUsageSecondsToday.coerceAtLeast(0L)
+        if (prefs.getBoolean(ruleKey(rule, KEY_REBASELINE_PENDING), false)) {
+            // The Rule's earn apps or hours changed today: count from here on, so earlier use is never paid twice.
+            prefs.edit()
+                .putLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), safeProductiveSeconds)
+                .remove(ruleKey(rule, KEY_REBASELINE_PENDING))
+                .commit()
+            return withRemote(context, rule, Snapshot(safeProductiveSeconds, rewardIssuedSeconds, rewardConsumedSeconds))
+        }
         val newlyEarnedSeconds = (safeProductiveSeconds - creditedSeconds).coerceAtLeast(0L)
 
         if (newlyEarnedSeconds <= 0L) {
@@ -426,26 +435,29 @@ object RewardLedger {
         if (!prefs.contains(dayKey)) {
             migrateLegacyLedgerIfPresent(prefs, rule, today, ruleSignature)
         }
-        if (shouldResetRuleLedger(
-                storedDay = prefs.getString(dayKey, null),
-                currentDay = today,
-                storedRuleSignature = prefs.getString(signatureKey, null),
-                currentRuleSignature = ruleSignature
-            )
-        ) {
-            val editor = prefs.edit()
+        val storedDay = prefs.getString(dayKey, null)
+        val storedSignature = prefs.getString(signatureKey, null)
+        if (!shouldResetRuleLedger(storedDay, today, storedSignature, ruleSignature)) return prefs
+        val editor = prefs.edit()
+            .putString(dayKey, today)
+            .putString(signatureKey, ruleSignature)
+        if (storedDay == today && storedSignature != null) {
+            // The Rule was edited, the day did not change: time earned and spent today still counts.
+            if (earningTermsChanged(storedSignature, ruleSignature)) {
+                editor.putBoolean(ruleKey(rule, KEY_REBASELINE_PENDING), true)
+            }
+        } else {
             clearRulePackageKeys(prefs, editor, rule, KEY_REQUIREMENT_PROGRESS_SECONDS)
             clearRulePackageKeys(prefs, editor, rule, KEY_TRACKED_HANDOFF_SECONDS)
             clearRulePackageKeys(prefs, editor, rule, KEY_TRACKED_HANDOFF_CREDIT_CURSOR)
             editor
-                .putString(dayKey, today)
-                .putString(signatureKey, ruleSignature)
+                .remove(ruleKey(rule, KEY_REBASELINE_PENDING))
                 .putLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), 0L)
                 .putLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), 0L)
                 .putLong(ruleKey(rule, KEY_REWARD_CONSUMED_SECONDS), 0L)
                 .putLong(ruleKey(rule, KEY_DEEP_WORK_CREDITED_SECONDS), 0L)
-                .commit()
         }
+        editor.commit()
         return prefs
     }
 
@@ -603,6 +615,14 @@ internal fun deepWorkRewardSeconds(elapsedSeconds: Long, rewardSecondsPerProduct
 internal fun newRewardSeconds(fromSeconds: Long, toSeconds: Long, rewardSecondsPerProductiveSecond: Int): Long =
     (deepWorkRewardSeconds(toSeconds, rewardSecondsPerProductiveSecond) -
         deepWorkRewardSeconds(fromSeconds, rewardSecondsPerProductiveSecond)).coerceAtLeast(0L)
+
+/** True when the apps that earn, or the hours they earn in, differ between two saved Rule signatures. */
+internal fun earningTermsChanged(before: String, after: String): Boolean {
+    val old = before.split('|')
+    val new = after.split('|')
+    // Signature order: type | earn apps | locked apps | ratio | days | hours | requirements | domains
+    return listOf(0, 1, 4, 5).any { old.getOrNull(it) != new.getOrNull(it) }
+}
 
 internal fun shouldResetRuleLedger(
     storedDay: String?,
