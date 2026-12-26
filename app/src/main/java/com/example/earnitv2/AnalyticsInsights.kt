@@ -50,7 +50,7 @@ object AnalyticsInsightEngine {
             val earnGain = analyticsDuration(summary.earnSeconds - previousEarn)
             candidates += InsightCandidate(InsightType.ProductiveReplacementPattern,
                 "You shifted time from Reward to Earn Apps this period.",
-                "Reward down $rewardDrop, Earn up $earnGain. This is exactly the pattern EarnIt is designed to reinforce.", 92)
+                "Reward down $rewardDrop, Earn up $earnGain in the same period. EarnIt does not assume one caused the other.", 92)
         }
         summary.dailyUsage.maxByOrNull { it.earnSeconds }?.takeIf { best -> best.earnSeconds >= 15 * 60 && summary.dailyUsage.count { it.earnSeconds >= best.earnSeconds * .8 } == 1 }?.let {
             val day = it.date.dayOfWeek.name.lowercase().replaceFirstChar(Char::uppercase)
