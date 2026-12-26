@@ -441,6 +441,7 @@ internal fun PlanTomorrowSettingsScreen(blockingReady: Boolean, onBack: () -> Un
     val context = LocalContext.current
     var settings by remember { mutableStateOf(PlanTomorrowStore.settings(context)) }
     val locking = PlanTomorrowStore.lockingPlan(context) != null
+    val strict = remember { CloudSync.strictModeProtecting(context) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         PlanTomorrowReminder.reschedule(context)
     }
@@ -458,6 +459,10 @@ internal fun PlanTomorrowSettingsScreen(blockingReady: Boolean, onBack: () -> Un
         if (locking) {
             RedesignCard(borderColor = MaterialTheme.colorScheme.primary) {
                 Text("Finish your plan to change these settings.", style = MaterialTheme.typography.bodyLarge)
+            }
+        } else if (strict && settings.enabled && settings.ifMissed != PlanMissedAction.Remind) {
+            RedesignCard(borderColor = MaterialTheme.colorScheme.primary) {
+                Text("Strict Mode is on. You can make these stricter, not looser.", style = MaterialTheme.typography.bodyLarge)
             }
         }
         RedesignCard {
@@ -582,18 +587,20 @@ private fun MissedChoice(title: String, detail: String, selected: Boolean, enabl
 internal fun PlanTomorrowRuleSwitch(ruleId: String, settings: PlanTomorrowSettings) {
     val context = LocalContext.current
     var required by remember(ruleId) { mutableStateOf(PlanTomorrowStore.requiredByRule(context, ruleId)) }
+    val strict = remember { CloudSync.strictModeProtecting(context) }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("Plan My Tomorrow", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Locks from ${planningTimeLabel(settings.dueMinute)} until your next day is planned.",
+                "Locks from ${planningTimeLabel(settings.dueMinute)} until your next day is planned." +
+                    if (strict && required) " Strict Mode keeps this on." else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Switch(
             checked = required,
-            enabled = PlanTomorrowStore.lockingPlan(context) == null,
+            enabled = PlanTomorrowStore.lockingPlan(context) == null && !(strict && required),
             onCheckedChange = {
                 PlanTomorrowStore.setRequiredByRule(context, ruleId, it)
                 required = PlanTomorrowStore.requiredByRule(context, ruleId)

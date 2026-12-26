@@ -45,6 +45,12 @@ internal object RuleRestrictionPolicy {
                 if (proposed.enabled) RestrictionClassification.Stricter else RestrictionClassification.LessRestrictive
             )
         }
+        if (current.requiresDailyCommitment != proposed.requiresDailyCommitment) {
+            changes += RestrictionDimension(
+                if (proposed.requiresDailyCommitment) RestrictionReason.RequirementAdded else RestrictionReason.RequirementRemoved,
+                if (proposed.requiresDailyCommitment) RestrictionClassification.Stricter else RestrictionClassification.LessRestrictive
+            )
+        }
         val counting = countedWebsites(current)
         val wouldCount = countedWebsites(proposed)
         compareSets(wouldCount, counting, RestrictionReason.EarnAppsRemoved, RestrictionReason.EarnAppsAdded, changes)

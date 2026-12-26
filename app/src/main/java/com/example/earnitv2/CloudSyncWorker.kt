@@ -95,7 +95,7 @@ internal object CloudSync {
      * Whether Strict Mode currently forbids weakening Rules. If the state cannot be read, assume
      * it does: holding a remote change back is always the safe direction.
      */
-    private fun strictModeProtecting(context: Context): Boolean = runCatching {
+    internal fun strictModeProtecting(context: Context): Boolean = runCatching {
         readStrictModeProtecting(context)
     }.getOrDefault(true)
 

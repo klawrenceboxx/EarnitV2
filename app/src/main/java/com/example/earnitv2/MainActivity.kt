@@ -1488,7 +1488,13 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleDailyCommitment(rule: EarnItRuleStore.Rule, enabled: Boolean) {
         if (rule.type != EarnItRuleStore.RuleType.CompleteToUnlock) return
-        EarnItRuleStore.saveRule(this, rule.copy(requiresDailyCommitment = enabled))
+        val updated = rule.copy(requiresDailyCommitment = enabled)
+        refreshStrictModeState()
+        if (!enabled && isRuleProtected(rule)) {
+            createProtectedAction(rule, StrictModeActionDescriptor.Update(rule.id, updated))
+            return
+        }
+        EarnItRuleStore.saveRule(this, updated)
         refreshDashboardState()
     }
 
