@@ -202,31 +202,15 @@ object RewardLedger {
         }.timeInMillis
         val events = usageStatsManager.queryEvents(startOfDay, now)
         val event = UsageEvents.Event()
-        var foregroundStartedAt: Long? = null
         var totalMillis = 0L
-
+        val stretches = ForegroundStretches { openedPackage, startedAt, endedAt ->
+            if (openedPackage == packageName) totalMillis += activeOverlapMillis(startedAt, endedAt, rule)
+        }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            if (event.packageName != packageName) continue
-
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED, UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                    foregroundStartedAt = event.timeStamp
-                }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.MOVE_TO_BACKGROUND -> {
-                    val startedAt = foregroundStartedAt
-                    if (startedAt != null && event.timeStamp > startedAt) {
-                        totalMillis += activeOverlapMillis(startedAt, event.timeStamp, rule)
-                    }
-                    foregroundStartedAt = null
-                }
-            }
+            stretches.add(event.eventType, event.packageName ?: continue, event.className, event.timeStamp)
         }
-
-        val startedAt = foregroundStartedAt
-        if (startedAt != null && now > startedAt) {
-            totalMillis += activeOverlapMillis(startedAt, now, rule)
-        }
+        stretches.finish(now)
 
         return totalMillis / 1_000L
     }
