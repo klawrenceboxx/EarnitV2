@@ -2,7 +2,6 @@ package com.kaleel.earnitv2
 
 import android.app.AppOpsManager
 import android.app.TimePickerDialog
-import android.app.usage.UsageStatsManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -1104,15 +1103,11 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val usage = TodayUsage.read(this)
         ruleStates = savedRules.map { rule ->
-            val productiveSeconds = if (rule.enabled) getTodayActiveProductiveUsageSeconds(rule) else 0L
+            val productiveSeconds = if (rule.enabled) RewardLedger.activeProductiveUsageSecondsToday(this, usage, rule) else 0L
             val requirementProgress = if (rule.enabled && rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
-                RewardLedger.creditCompletionProgress(
-                    context = this,
-                    rule = rule,
-                    usageStatsManager = getSystemService(UsageStatsManager::class.java),
-                    includeTrackedHandoffs = true
-                )
+                RewardLedger.creditCompletionProgress(this, rule, usage)
                 // Show the same total the block decision uses: this phone plus other devices.
                 RewardLedger.completionProgress(this, rule)
             } else if (rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
@@ -1768,11 +1763,6 @@ class MainActivity : ComponentActivity() {
             packageName
         )
         return mode == AppOpsManager.MODE_ALLOWED
-    }
-
-    private fun getTodayActiveProductiveUsageSeconds(rule: EarnItRuleStore.Rule): Long {
-        val usageStatsManager = getSystemService(UsageStatsManager::class.java)
-        return RewardLedger.activeProductiveUsageSecondsToday(this, usageStatsManager, rule)
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {

@@ -708,17 +708,17 @@ class EarnItAccessibilityService : AccessibilityService() {
     private fun creditLatestProgress(rules: List<EarnItRuleStore.Rule>) {
         if (!hasUsageAccess()) return
 
-        val usageStatsManager = getSystemService(UsageStatsManager::class.java)
+        val usage = TodayUsage.read(this)
         rules.filter { it.enabled }.forEach { rule ->
             when (rule.type) {
                 EarnItRuleStore.RuleType.EarnRewardTime -> {
                     val deepWork = DeepWorkStore.load(this)
                     if (deepWork.phase == DeepWorkPhase.Active && deepWork.linkedRuleId == rule.id) return@forEach
-                    val productiveSecondsToday = RewardLedger.activeProductiveUsageSecondsToday(this, usageStatsManager, rule)
+                    val productiveSecondsToday = RewardLedger.activeProductiveUsageSecondsToday(this, usage, rule)
                     RewardLedger.creditProductiveUsage(this, rule, productiveSecondsToday)
                 }
                 EarnItRuleStore.RuleType.CompleteToUnlock -> {
-                    RewardLedger.creditCompletionProgress(this, rule, usageStatsManager, includeTrackedHandoffs = true)
+                    RewardLedger.creditCompletionProgress(this, rule, usage)
                 }
                 EarnItRuleStore.RuleType.ScheduledBlock -> Unit
             }

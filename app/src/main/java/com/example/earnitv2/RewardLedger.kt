@@ -1,7 +1,5 @@
 package com.kaleel.earnitv2
 
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -137,15 +135,6 @@ object RewardLedger {
         )
     }
 
-    fun activeProductiveUsageSecondsToday(
-        usageStatsManager: UsageStatsManager,
-        rule: EarnItRuleStore.Rule
-    ): Long {
-        return rule.earnAppPackages.sumOf { packageName ->
-            activeAppUsageSecondsToday(usageStatsManager, rule, packageName)
-        }
-    }
-
     internal data class TrackedHandoffCreditDecision(
         val creditStartMillis: Long,
         val activeSeconds: Long,
@@ -188,93 +177,45 @@ object RewardLedger {
         )
     }
 
-    fun activeAppUsageSecondsToday(
-        usageStatsManager: UsageStatsManager,
+    /** [usage] is [TodayUsage.read]: one reading serves every Rule. */
+    private fun activeAppUsageSecondsToday(
+        usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule,
         packageName: String
-    ): Long {
-        val now = System.currentTimeMillis()
-        val startOfDay = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val events = usageStatsManager.queryEvents(startOfDay, now)
-        val event = UsageEvents.Event()
-        var totalMillis = 0L
-        val stretches = ForegroundStretches { openedPackage, startedAt, endedAt ->
-            if (openedPackage == packageName) totalMillis += activeOverlapMillis(startedAt, endedAt, rule)
-        }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            stretches.add(event.eventType, event.packageName ?: continue, event.className, event.timeStamp)
-        }
-        stretches.finish(now)
+    ): Long = usage[packageName].orEmpty().sumOf { activeOverlapMillis(it.startMillis, it.endMillis, rule) } / 1_000L
 
-        return totalMillis / 1_000L
-    }
-
-    fun activeProductiveUsageSecondsToday(
+    internal fun activeProductiveUsageSecondsToday(
         context: Context,
-        usageStatsManager: UsageStatsManager,
+        usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule
     ): Long {
         return rule.earnAppPackages.sumOf { packageName ->
-            activeAppUsageSecondsToday(context, usageStatsManager, rule, packageName)
+            activeAppUsageSecondsToday(context, usage, rule, packageName)
         }
     }
 
-    fun activeAppUsageSecondsToday(
+    private fun activeAppUsageSecondsToday(
         context: Context,
-        usageStatsManager: UsageStatsManager,
+        usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule,
         packageName: String
     ): Long {
-        return activeAppUsageSecondsToday(usageStatsManager, rule, packageName) +
+        return activeAppUsageSecondsToday(usage, rule, packageName) +
             trackedHandoffSeconds(context, rule, packageName)
     }
 
     @Synchronized
-    fun creditCompletionProgress(
+    internal fun creditCompletionProgress(
         context: Context,
         rule: EarnItRuleStore.Rule,
-        usageStatsManager: UsageStatsManager
+        usage: Map<String, List<Stretch>>
     ): Map<String, Long> {
         val prefs = currentPrefs(context, rule)
         val updates = rule.requirements.associate { requirement ->
             val progress = if (requirement.isTodos) {
                 DailyTodoStore.progressSeconds(context, requirement)
             } else {
-                activeAppUsageSecondsToday(usageStatsManager, rule, requirement.app.packageName).coerceAtLeast(0L)
-            }
-            requirement.app.packageName to progress
-        }
-        val editor = prefs.edit()
-        updates.forEach { (packageName, progress) ->
-            editor.putLong(requirementKey(rule, packageName), progress)
-        }
-        editor.commit()
-        return updates
-    }
-
-    @Synchronized
-    fun creditCompletionProgress(
-        context: Context,
-        rule: EarnItRuleStore.Rule,
-        usageStatsManager: UsageStatsManager,
-        includeTrackedHandoffs: Boolean
-    ): Map<String, Long> {
-        if (!includeTrackedHandoffs) {
-            return creditCompletionProgress(context, rule, usageStatsManager)
-        }
-
-        val prefs = currentPrefs(context, rule)
-        val updates = rule.requirements.associate { requirement ->
-            val progress = if (requirement.isTodos) {
-                DailyTodoStore.progressSeconds(context, requirement)
-            } else {
-                activeAppUsageSecondsToday(context, usageStatsManager, rule, requirement.app.packageName).coerceAtLeast(0L)
+                activeAppUsageSecondsToday(context, usage, rule, requirement.app.packageName).coerceAtLeast(0L)
             }
             requirement.app.packageName to progress
         }
