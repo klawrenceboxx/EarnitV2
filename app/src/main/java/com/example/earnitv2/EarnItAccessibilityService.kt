@@ -49,10 +49,15 @@ class EarnItAccessibilityService : AccessibilityService() {
     // in the manifest on API 26+ (not in the implicit-broadcast exemption list).
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_USER_PRESENT) {
-                UnlockMilestoneStore.onUnlock(context)
-                schedulePlanLockCheck()
-                scheduleFrontCheck()
+            when (intent?.action) {
+                Intent.ACTION_USER_PRESENT -> {
+                    UnlockMilestoneStore.onUnlock(context)
+                    schedulePlanLockCheck()
+                    scheduleFrontCheck()
+                }
+                Intent.ACTION_SCREEN_OFF -> stopActiveBlockedUsage()
+                // Without a lock screen the app is simply back, with no event and no unlock.
+                Intent.ACTION_SCREEN_ON -> scheduleFrontCheck()
             }
         }
     }
@@ -217,7 +222,10 @@ class EarnItAccessibilityService : AccessibilityService() {
         if (!unlockReceiverRegistered) {
             ContextCompat.registerReceiver(
                 this, unlockReceiver,
-                IntentFilter(Intent.ACTION_USER_PRESENT),
+                IntentFilter(Intent.ACTION_USER_PRESENT).apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                },
                 ContextCompat.RECEIVER_EXPORTED
             )
             unlockReceiverRegistered = true
