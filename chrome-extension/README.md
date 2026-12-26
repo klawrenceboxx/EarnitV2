@@ -35,7 +35,8 @@ your Android phone (Settings → Cloud Sync). Rules and today's earned time are 
   `APP_WEB_DOMAINS` in `src/core/rules.js`). Sites added here are kept on the phone.
 - Time earned on the phone can be spent here, and the other way round. Complete-to-Unlock progress
   adds up across devices (Lichess on the phone + lichess.org here count toward the same target).
-- Syncs every minute and right after a rule changes. On/off, pauses and Strict Mode stay per device;
+- Your daily commitment and its evening answer are shared too, and the phone tells Chrome whether its Strict Mode is on.
+- Syncs every minute and right after a rule changes. On/off and pauses stay per device;
   while Strict Mode locks a rule, edits or deletes from the other device don't apply to it.
 - Needs the Supabase URL and publishable key in `src/sync/config.js`. Contract: `docs/CLOUD_SYNC.md`.
 
@@ -96,5 +97,5 @@ After editing, hit the reload icon on the EarnIt card in `chrome://extensions`.
 ## Not in this version yet
 
 - Strict Mode limits: Chrome always lets someone right-click the toolbar icon and choose "Remove from Chrome", and Incognito windows skip EarnIt unless "Allow in Incognito" is switched on before Strict Mode starts (the setup dialog checks this). A truly unremovable lock needs Chrome enterprise policy or a desktop companion app.
-- Deep Work sessions, analytics screens, Pro paywall. Strict Mode isn't synced between devices yet.
+- Deep Work sessions, analytics screens, Pro paywall. Chrome's Strict Mode doesn't reach the phone.
 - Chrome Web Store listing.

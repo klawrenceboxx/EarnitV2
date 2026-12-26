@@ -64,7 +64,7 @@ export function renderSyncCard(root, state, refresh) {
 
   const emailInput = h("input", { type: "email", placeholder: "you@example.com", value: ui.email, oninput: (e) => (ui.email = e.target.value), disabled: ui.codeSent || ui.busy });
   const children = [
-    h("div", { class: "row", style: "align-items:flex-start" }, icon("c-muted"), h("p", { class: "grow muted", style: "font-size:15px" }, "Sign in with the same email you use in the EarnIt app on your phone. Your rules and today's earned time will be shared between them.")),
+    h("div", { class: "row", style: "align-items:flex-start" }, icon("c-muted"), h("p", { class: "grow muted", style: "font-size:15px" }, "Sign in with the same email you use in the EarnIt app on your phone. Your rules, today's earned time and your daily commitment will be shared between them.")),
     h("label", { class: "stack", style: "display:block" }, h("span", { class: "label" }, "Email"), emailInput),
   ];
   if (!ui.codeSent) {

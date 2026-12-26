@@ -234,6 +234,8 @@ private fun WhatSyncsCard() {
         SectionLabel("What syncs")
         SyncLine("\u2713", "Your rules, apps and websites", MaterialTheme.colorScheme.tertiary)
         SyncLine("\u2713", "Today's earned time and progress", MaterialTheme.colorScheme.tertiary)
+        SyncLine("\u2713", "Your daily commitment and evening answer", MaterialTheme.colorScheme.tertiary)
+        SyncLine("\u2713", "Whether Strict Mode is on", MaterialTheme.colorScheme.tertiary)
         SyncLine("\u2715", "App usage history stays on this phone", MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
