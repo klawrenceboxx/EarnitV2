@@ -606,11 +606,12 @@ internal class GlobalStrictModeStore(
             val now = nowMillis()
             val deadline = safeAdd(now, wait)
                 ?: return PinVerificationResult.Rejected("The deactivation countdown needs attention.")
-            val completionWindow = safeAdd(deadline, PIN_COUNTDOWN_COMPLETION_GRACE_MILLIS) ?: Long.MAX_VALUE
+            // The PIN was right and the wait is served on its own, so this never expires. It used to lapse
+            // when EarnIt was not opened within a day of the deadline, and the whole wait started again.
             updatePending(requestId) {
                 it.copy(
                     authorizationStatus = StrictModeAuthorizationStatus.Authorized,
-                    expiresAtMillis = maxOf(it.expiresAtMillis, completionWindow)
+                    expiresAtMillis = Long.MAX_VALUE
                 )
             }
             putConfiguration(config.copy(
@@ -1176,7 +1177,6 @@ internal class GlobalStrictModeStore(
         const val REQUEST_EXPIRY_MILLIS = 7L * 24L * 60L * 60_000L
         const val AUTHORIZATION_VALIDITY_MILLIS = 5L * 60_000L
         const val DEFAULT_COUNTDOWN_MILLIS = 10L * 60_000L
-        private const val PIN_COUNTDOWN_COMPLETION_GRACE_MILLIS = 24L * 60L * 60_000L
         private val terminalStatuses = setOf(StrictModeAuthorizationStatus.Consumed, StrictModeAuthorizationStatus.Cancelled, StrictModeAuthorizationStatus.Expired, StrictModeAuthorizationStatus.Invalid)
     }
 }

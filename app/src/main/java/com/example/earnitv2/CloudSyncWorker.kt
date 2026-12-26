@@ -105,9 +105,11 @@ internal object CloudSync {
         val global = GlobalStrictModeStore(
             persistence = SharedPreferencesStrictModeFoundationPersistence(context),
             pinStore = SharedPreferencesStrictModePinStore(context)
-        )
-            .globalConfiguration()
-            ?.protectsLessRestrictiveChanges() == true
+        ).run {
+            globalConfiguration()
+            completePinDeactivationIfReady() // a served PIN wait ends without EarnIt being opened
+            globalConfiguration()?.protectsLessRestrictiveChanges() == true
+        }
         val legacy = StrictModeStore(SharedPreferencesStrictModePersistence(context))
             .state()
             .lifecycleState
