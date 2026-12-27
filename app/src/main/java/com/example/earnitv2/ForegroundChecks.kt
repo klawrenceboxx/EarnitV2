@@ -27,3 +27,15 @@ internal class FrontAppCheck {
     fun forget() { checkedPackage = null }
     fun isDue(frontPackage: String?): Boolean = frontPackage != null && frontPackage != checkedPackage
 }
+
+/** Lets something through at most once every [intervalMillis]. */
+internal class OncePer(private val intervalMillis: Long) {
+    private var lastAtMillis: Long? = null
+
+    fun isDue(nowMillis: Long): Boolean {
+        val last = lastAtMillis
+        if (last != null && nowMillis - last in 0 until intervalMillis) return false
+        lastAtMillis = nowMillis
+        return true
+    }
+}

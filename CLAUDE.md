@@ -38,8 +38,9 @@ Before planning or implementing substantial work, read:
 | `debug` | — | on | off |
 | `internal` | `.internal` | on | **on** (grants Pro) |
 | `release` | — | off | off |
+| `benchmark` | `.benchmark` | off | off |
 
-> Note: `isMinifyEnabled = false` in release — ProGuard not active despite config being present.
+> Note: `release` and `benchmark` remove unused code (R8), without renaming or rewriting the rest. Before a release, run `scripts/blocking-checks.mjs` on the benchmark build: a wrong keep rule can crash the app at launch. `benchmark` is `release` with dummy keys, for `scripts/speed-checks.mjs`.
 
 ---
 
@@ -292,6 +293,8 @@ Do not reorder or insert fields.
 
 # Internal build (Pro entitlement granted)
 ./gradlew installInternal
+# The same app built like the released one: opens over twice as fast, no developer tools. Installs over it and keeps its data
+./gradlew installInternal -PreleaseType
 
 # Unit tests
 ./gradlew test
@@ -353,7 +356,6 @@ If Supabase keys are missing, feedback upload is a no-op. If PostHog keys are mi
 - **`DeepWork.kt` is heavily minified** — single-line functions, no whitespace. Do not edit without reformatting first; the logic is complex (DND integration, session credit, monotonic clock fallback).
 - **`MainActivity.kt` is very large** (~1500+ lines) — likely needs splitting. Approach large edits carefully; read in sections.
 - **`FeatureAccessPolicy.current(context)`** creates a new `SharedPreferencesEntitlementRepository` on every call (not cached). Works correctly but slightly wasteful.
-- **`isMinifyEnabled = false`** in release build — dead code not removed. Intentional or oversight, unclear.
 - **Browser blocking** requires exact placeholder visibility detection via accessibility tree inspection — fragile if Chrome updates its UI. `MAX_WEBSITE_REDIRECT_ATTEMPTS = 10` with 200ms retries is the current mitigation.
 - **Gemini/Google app tracking** (`TrackedAppMatchPolicy`) has special-case logic for Gemini launching through the Google app — evidence-based heuristic, not guaranteed.
 - **No real Play Billing** — `PurchaseProvider` is backed by `LocalPurchaseProvider` (mock). `SubscriptionConfig` has placeholder prices. Pro flow UI exists but no payment integration yet.

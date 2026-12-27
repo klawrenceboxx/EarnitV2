@@ -63,6 +63,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         }
     }
     private var unlockReceiverRegistered = false
+    private val openAppCreditGate = OncePer(OPEN_APP_CREDIT_MILLIS)
 
     private val browserRetryRunnable = object : Runnable {
         override fun run() {
@@ -322,9 +323,8 @@ class EarnItAccessibilityService : AccessibilityService() {
             if (foregroundPackage !in PlanLockAllowedApps.packages(this)) return
         }
         if (browserPageObserver.isSupportedBrowser(foregroundPackage)) {
-            val activeRootPackage = rootInActiveWindow?.packageName?.toString()
-            if (activeBrowserPackage == null && activeRootPackage != foregroundPackage &&
-                event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            if (activeBrowserPackage == null && event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                rootInActiveWindow?.packageName?.toString() != foregroundPackage
             ) return
             if (activeBrowserPackage != foregroundPackage) {
                 handler.removeCallbacks(browserRetryRunnable)
@@ -402,14 +402,16 @@ class EarnItAccessibilityService : AccessibilityService() {
             }
         }
 
-        creditLatestProgress(rules)
-
-        val result = evaluateAccess(rules, foregroundPackage)
         val blockedApp = rules.firstNotNullOfOrNull { it.blockedAppForPackage(foregroundPackage) }
         if (blockedApp == null) {
+            // Nothing is decided here, so progress only has to be kept up to date.
+            if (openAppCreditGate.isDue(SystemClock.elapsedRealtime())) creditLatestProgress(rules)
             stopUnlessStillInFront(foregroundPackage)
             return
         }
+
+        creditLatestProgress(rules)
+        val result = evaluateAccess(rules, foregroundPackage)
 
         if (result.allowed) {
             val spendRule = result.spendRule
@@ -512,9 +514,8 @@ class EarnItAccessibilityService : AccessibilityService() {
             return
         }
         val root = rootInActiveWindow
-        if (root?.packageName?.toString() == browserPackage &&
-            browserPageObserver.isPlaceholderVisible(browserPackage, root) &&
-            pendingWebsiteBlock != null
+        if (pendingWebsiteBlock != null && root?.packageName?.toString() == browserPackage &&
+            browserPageObserver.isPlaceholderVisible(browserPackage, root)
         ) {
             stopActiveBlockedUsage()
             launchPendingWebsiteBlock()
@@ -710,17 +711,17 @@ class EarnItAccessibilityService : AccessibilityService() {
     private fun creditLatestProgress(rules: List<EarnItRuleStore.Rule>) {
         if (!hasUsageAccess()) return
 
-        val usageStatsManager = getSystemService(UsageStatsManager::class.java)
+        val usage = TodayUsage.read(this)
         rules.filter { it.enabled }.forEach { rule ->
             when (rule.type) {
                 EarnItRuleStore.RuleType.EarnRewardTime -> {
                     val deepWork = DeepWorkStore.load(this)
                     if (deepWork.phase == DeepWorkPhase.Active && deepWork.linkedRuleId == rule.id) return@forEach
-                    val productiveSecondsToday = RewardLedger.activeProductiveUsageSecondsToday(this, usageStatsManager, rule)
+                    val productiveSecondsToday = RewardLedger.activeProductiveUsageSecondsToday(this, usage, rule)
                     RewardLedger.creditProductiveUsage(this, rule, productiveSecondsToday)
                 }
                 EarnItRuleStore.RuleType.CompleteToUnlock -> {
-                    RewardLedger.creditCompletionProgress(this, rule, usageStatsManager, includeTrackedHandoffs = true)
+                    RewardLedger.creditCompletionProgress(this, rule, usage)
                 }
                 EarnItRuleStore.RuleType.ScheduledBlock -> Unit
             }
@@ -996,6 +997,7 @@ class EarnItAccessibilityService : AccessibilityService() {
         const val BLOCKED_ACTIVITY_DEBOUNCE_MILLIS = 2_000L
         const val BROWSER_RETRY_DELAY_MILLIS = 200L
         const val OPEN_TARGET_CHECK_MILLIS = 5_000L
+        const val OPEN_APP_CREDIT_MILLIS = 1_000L
         const val MAX_BROWSER_RETRIES = 6
         const val MAX_FOREGROUND_RECHECKS = 25
         const val WEBSITE_REDIRECT_RETRY_MILLIS = 200L

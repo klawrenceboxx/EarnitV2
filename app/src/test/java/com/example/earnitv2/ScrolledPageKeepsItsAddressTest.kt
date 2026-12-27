@@ -11,8 +11,8 @@ class ScrolledPageKeepsItsAddressTest {
     private var hidden = false
     private val chrome = object : BrowserAdapter {
         override fun supports(packageName: String) = packageName == ChromeBrowserAdapter.CHROME_PACKAGE
-        override fun currentPage(root: AccessibilityNodeInfo?) = address?.let { BrowserPage(ChromeBrowserAdapter.CHROME_PACKAGE, it) }
-        override fun isAddressHidden(root: AccessibilityNodeInfo?) = hidden
+        override fun read(root: AccessibilityNodeInfo?) =
+            BrowserReading(address?.let { BrowserPage(ChromeBrowserAdapter.CHROME_PACKAGE, it) }, addressHidden = hidden)
         override fun redirectCurrentPageToPlaceholder(root: AccessibilityNodeInfo?) = false
         override fun isPlaceholderVisible(root: AccessibilityNodeInfo?) = false
     }

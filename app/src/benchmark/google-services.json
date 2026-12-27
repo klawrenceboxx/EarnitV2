@@ -1,0 +1,12 @@
+{
+  "project_info": { "project_number": "0", "project_id": "earnit-benchmark-none", "storage_bucket": "none" },
+  "client": [
+    {
+      "client_info": { "mobilesdk_app_id": "1:0:android:0000000000000000", "android_client_info": { "package_name": "com.kaleel.earnitv2.benchmark" } },
+      "oauth_client": [],
+      "api_key": [ { "current_key": "none" } ],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    }
+  ],
+  "configuration_version": "1"
+}

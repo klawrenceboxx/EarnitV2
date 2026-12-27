@@ -34,6 +34,19 @@ class RemadeRuleRefundsTheDayTest {
         assertEquals(600L, countedSeconds("remade"))
     }
 
+    @Test fun earlierUseOfTheEarnAppItselfIsNotPaidEither() {
+        fun seconds(rule: EarnItRuleStore.Rule, vararg use: Stretch) =
+            RewardLedger.activeProductiveUsageSecondsToday(context, mapOf("com.duolingo" to use.toList()), rule)
+        val remade = ledgerRule().copy(id = "remade")
+        val made = now - 600_000L
+        RewardLedger.startEarningFrom(context, "remade", made)
+        val before = Stretch(hourAgo, hourAgo + 900_000L)
+        assertEquals(0L, seconds(remade, before))
+        assertEquals(300L, seconds(remade, before, Stretch(made - 60_000L, made + 300_000L)))
+        assertEquals(900L, seconds(ledgerRule(), before)) // a rule from before this version
+        assertEquals(900L, seconds(remade.copy(type = EarnItRuleStore.RuleType.CompleteToUnlock), before))
+    }
+
     @Test fun editingARuleKeepsItsDay() {
         EarnItRuleStore.saveRules(context, listOf(ledgerRule())) // a rule from before this version
         EarnItRuleStore.saveRule(context, ledgerRule(ratio = 5), pro)

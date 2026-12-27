@@ -1,15 +1,13 @@
 package com.kaleel.earnitv2
 
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object RewardLedger {
     private const val PREFS_NAME = "earnit_reward_ledger"
@@ -25,6 +23,8 @@ object RewardLedger {
     private const val KEY_EARNS_FROM = "earns_from"
     private const val KEY_DEEP_WORK_CREDITED_SECONDS = "deep_work_credited_seconds"
     private const val KEY_DEEP_WORK_PROCESSED_SESSION_IDS = "deep_work_processed_session_ids"
+    private const val MINUTE_MILLIS = 60_000L
+    private const val MINUTES_PER_DAY = 1_440L
 
     data class Snapshot(
         val productiveCreditedSeconds: Long,
@@ -160,15 +160,6 @@ object RewardLedger {
         )
     }
 
-    fun activeProductiveUsageSecondsToday(
-        usageStatsManager: UsageStatsManager,
-        rule: EarnItRuleStore.Rule
-    ): Long {
-        return rule.earnAppPackages.sumOf { packageName ->
-            activeAppUsageSecondsToday(usageStatsManager, rule, packageName)
-        }
-    }
-
     internal data class TrackedHandoffCreditDecision(
         val creditStartMillis: Long,
         val activeSeconds: Long,
@@ -211,94 +202,51 @@ object RewardLedger {
         )
     }
 
-    fun activeAppUsageSecondsToday(
-        usageStatsManager: UsageStatsManager,
+    /** [usage] is [TodayUsage.read]: one reading serves every Rule. */
+    private fun activeAppUsageSecondsToday(
+        usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule,
         packageName: String,
         earnsFromMillis: Long = 0L
     ): Long {
-        val now = System.currentTimeMillis()
-        val startOfDay = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val events = usageStatsManager.queryEvents(startOfDay, now)
-        val event = UsageEvents.Event()
-        var totalMillis = 0L
-        val stretches = ForegroundStretches { openedPackage, startedAt, endedAt ->
-            if (openedPackage == packageName) totalMillis += activeOverlapMillis(maxOf(startedAt, earnsFromMillis), endedAt, rule)
-        }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            stretches.add(event.eventType, event.packageName ?: continue, event.className, event.timeStamp)
-        }
-        stretches.finish(now)
-
-        return totalMillis / 1_000L
+        val zone = TimeZone.getDefault()
+        return usage[packageName].orEmpty().sumOf {
+            activeOverlapMillis(maxOf(it.startMillis, earnsFromMillis), it.endMillis, rule, zone)
+        } / 1_000L
     }
 
-    fun activeProductiveUsageSecondsToday(
+    internal fun activeProductiveUsageSecondsToday(
         context: Context,
-        usageStatsManager: UsageStatsManager,
+        usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule
     ): Long {
         return rule.earnAppPackages.sumOf { packageName ->
-            activeAppUsageSecondsToday(context, usageStatsManager, rule, packageName)
+            activeAppUsageSecondsToday(context, usage, rule, packageName)
         }
     }
 
-    fun activeAppUsageSecondsToday(
+    private fun activeAppUsageSecondsToday(
         context: Context,
-        usageStatsManager: UsageStatsManager,
+        usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule,
         packageName: String
     ): Long {
-        return activeAppUsageSecondsToday(usageStatsManager, rule, packageName, earnsFromMillis(context, rule)) +
+        return activeAppUsageSecondsToday(usage, rule, packageName, earnsFromMillis(context, rule)) +
             trackedHandoffSeconds(context, rule, packageName)
     }
 
     @Synchronized
-    fun creditCompletionProgress(
+    internal fun creditCompletionProgress(
         context: Context,
         rule: EarnItRuleStore.Rule,
-        usageStatsManager: UsageStatsManager
+        usage: Map<String, List<Stretch>>
     ): Map<String, Long> {
         val prefs = currentPrefs(context, rule)
         val updates = rule.requirements.associate { requirement ->
             val progress = if (requirement.isTodos) {
                 DailyTodoStore.progressSeconds(context, requirement)
             } else {
-                activeAppUsageSecondsToday(usageStatsManager, rule, requirement.app.packageName).coerceAtLeast(0L)
-            }
-            requirement.app.packageName to progress
-        }
-        val editor = prefs.edit()
-        updates.forEach { (packageName, progress) ->
-            editor.putLong(requirementKey(rule, packageName), progress)
-        }
-        editor.commit()
-        return updates
-    }
-
-    @Synchronized
-    fun creditCompletionProgress(
-        context: Context,
-        rule: EarnItRuleStore.Rule,
-        usageStatsManager: UsageStatsManager,
-        includeTrackedHandoffs: Boolean
-    ): Map<String, Long> {
-        if (!includeTrackedHandoffs) {
-            return creditCompletionProgress(context, rule, usageStatsManager)
-        }
-
-        val prefs = currentPrefs(context, rule)
-        val updates = rule.requirements.associate { requirement ->
-            val progress = if (requirement.isTodos) {
-                DailyTodoStore.progressSeconds(context, requirement)
-            } else {
-                activeAppUsageSecondsToday(context, usageStatsManager, rule, requirement.app.packageName).coerceAtLeast(0L)
+                activeAppUsageSecondsToday(context, usage, rule, requirement.app.packageName).coerceAtLeast(0L)
             }
             requirement.app.packageName to progress
         }
@@ -414,22 +362,28 @@ object RewardLedger {
         editor.commit()
     }
 
-    private fun activeOverlapMillis(startMillis: Long, endMillis: Long, rule: EarnItRuleStore.Rule): Long {
+    /**
+     * How much of a stretch fell inside the Rule's days and hours, a minute at a time. The day and minute are worked
+     * out from the time zone's offset, because a Calendar for each minute of use kept a processor core busy.
+     */
+    internal fun activeOverlapMillis(
+        startMillis: Long,
+        endMillis: Long,
+        rule: EarnItRuleStore.Rule,
+        zone: TimeZone = TimeZone.getDefault()
+    ): Long {
         if (endMillis <= startMillis) return 0L
+        if (rule.isAlwaysActive) return endMillis - startMillis
         var total = 0L
-        val cursor = Calendar.getInstance().apply { timeInMillis = startMillis }
-        while (cursor.timeInMillis < endMillis) {
-            val day = cursor.toEarnItDay()
-            val minute = cursor.get(Calendar.HOUR_OF_DAY) * 60 + cursor.get(Calendar.MINUTE)
-            val nextMinute = cursor.clone() as Calendar
-            nextMinute.set(Calendar.SECOND, 0)
-            nextMinute.set(Calendar.MILLISECOND, 0)
-            nextMinute.add(Calendar.MINUTE, 1)
-            val segmentEnd = minOf(endMillis, nextMinute.timeInMillis)
-            if (rule.isActiveAt(day, minute)) {
-                total += segmentEnd - cursor.timeInMillis
-            }
-            cursor.timeInMillis = segmentEnd
+        var at = startMillis
+        while (at < endMillis) {
+            val local = at + zone.getOffset(at)
+            val localMinute = Math.floorDiv(local, MINUTE_MILLIS)
+            val segmentEnd = minOf(endMillis, at + MINUTE_MILLIS - Math.floorMod(local, MINUTE_MILLIS))
+            // 1 January 1970 was a Thursday, day 4.
+            val day = (Math.floorMod(Math.floorDiv(localMinute, MINUTES_PER_DAY) + 3L, 7L) + 1L).toInt()
+            if (rule.isActiveAt(day, Math.floorMod(localMinute, MINUTES_PER_DAY).toInt())) total += segmentEnd - at
+            at = segmentEnd
         }
         return total
     }
@@ -561,18 +515,6 @@ object RewardLedger {
 
     private fun todayKey(): String {
         return SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-    }
-
-    private fun Calendar.toEarnItDay(): Int {
-        return when (get(Calendar.DAY_OF_WEEK)) {
-            Calendar.MONDAY -> 1
-            Calendar.TUESDAY -> 2
-            Calendar.WEDNESDAY -> 3
-            Calendar.THURSDAY -> 4
-            Calendar.FRIDAY -> 5
-            Calendar.SATURDAY -> 6
-            else -> 7
-        }
     }
 }
 

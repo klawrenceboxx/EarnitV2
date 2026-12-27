@@ -14,6 +14,13 @@ internal class ForegroundStretches(private val onStretch: (packageName: String, 
     private val paused = HashMap<Pair<String, String?>, Int>()
     private var lastEventMillis = 0L
 
+    /** Carries on from here on its own, reporting to [onStretch]. */
+    fun copy(onStretch: (packageName: String, startMillis: Long, endMillis: Long) -> Unit) = ForegroundStretches(onStretch).also {
+        it.open.putAll(open)
+        it.paused.putAll(paused)
+        it.lastEventMillis = lastEventMillis
+    }
+
     fun add(eventType: Int, packageName: String, className: String?, atMillis: Long) {
         val screen = packageName to className
         when (eventType) {
