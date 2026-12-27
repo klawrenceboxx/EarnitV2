@@ -2,12 +2,14 @@
 // Runs on an emulator only. It replaces the debug app's Rules and balance there, so never point it at a phone in use.
 // Needs a Google-image emulator (Clock, Phone and Contacts apps), and app + Usage Access:
 //   ./gradlew :app:assembleDebug && adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+// APP=com.kaleel.earnitv2.benchmark checks the benchmark build instead, which is shrunk like the released app.
 import { execFileSync } from "node:child_process";
 
 const serial = process.env.EMULATOR ?? "emulator-5554";
 if (!serial.startsWith("emulator-")) throw new Error("Emulator only: this overwrites Rules and Reward Time.");
 const adb = process.env.ADB ?? `${process.env.ANDROID_HOME ?? `${process.env.LOCALAPPDATA}/Android/Sdk`}/platform-tools/adb`;
-const app = "com.kaleel.earnitv2";
+const app = process.env.APP ?? "com.kaleel.earnitv2";
+const debuggable = !app.endsWith(".benchmark");
 const clock = ["com.google.android.deskclock", "Clock"];
 const contacts = ["com.google.android.contacts", "Contacts"];
 const phone = ["com.google.android.dialer", "Phone"];
@@ -22,12 +24,21 @@ const open = ([id]) => quiet(`monkey -p ${id} -c android.intent.category.LAUNCHE
 const minuteNow = () => { const [h, m] = shell("date +%H:%M").split(":").map(Number); return h * 60 + m; };
 
 const service = (on) => {
-  quiet(`settings put secure enabled_accessibility_services ${on ? `${app}/${app}.EarnItAccessibilityService` : '""'}`);
+  quiet(`settings put secure enabled_accessibility_services ${on ? `${app}/com.kaleel.earnitv2.EarnItAccessibilityService` : '""'}`);
   if (on) quiet("settings put secure accessibility_enabled 1");
 };
-const save = (name, body) => shell(`run-as ${app} sh -c 'mkdir -p shared_prefs; cat > shared_prefs/${name}.xml'`,
-  `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>${body}</map>\n`);
-const spent = () => Number(/reward_consumed_seconds" value="(\d+)/.exec(quiet(`run-as ${app} cat shared_prefs/earnit_reward_ledger.xml`))?.[1] ?? 0);
+/** The benchmark build can't be opened with run-as; it has a receiver that only adb may call. */
+const receiver = (args) => quiet(`am broadcast --include-stopped-packages -n ${app}/com.kaleel.earnitv2.BenchmarkDataReceiver ${args}`);
+const save = (name, body) => {
+  const xml = `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>${body}</map>\n`;
+  if (debuggable) shell(`run-as ${app} sh -c 'mkdir -p shared_prefs; cat > shared_prefs/${name}.xml'`, xml);
+  else receiver(`--es name ${name} --es body ${Buffer.from(xml).toString("base64")}`);
+};
+const spent = () => {
+  const ledger = debuggable ? quiet(`run-as ${app} cat shared_prefs/earnit_reward_ledger.xml`)
+    : Buffer.from(/data="([^"]*)"/.exec(receiver("--es name earnit_reward_ledger"))?.[1] ?? "", "base64").toString();
+  return Number(/reward_consumed_seconds" value="(\d+)/.exec(ledger)?.[1] ?? 0);
+};
 
 /** One Rule in the app's own stored format, plus how many seconds of Reward Time it has left. */
 async function rule({ type, blocked, start = 0, end = 1440, seconds = 0 }) {

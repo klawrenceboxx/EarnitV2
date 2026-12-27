@@ -65,7 +65,8 @@ android {
             buildConfigField("boolean", "GRANT_BETA_ENTITLEMENT", "true")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "false")
             buildConfigField("boolean", "GRANT_BETA_ENTITLEMENT", "false")
@@ -80,6 +81,7 @@ android {
             applicationIdSuffix = ".benchmark"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
             for (key in listOf("FEEDBACK_SUPABASE_URL", "FEEDBACK_SUPABASE_ANON_KEY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST")) {
                 buildConfigField("String", key, if (key == "POSTHOG_HOST") "\"https://benchmark.invalid\"" else "\"benchmark\"")
             }
