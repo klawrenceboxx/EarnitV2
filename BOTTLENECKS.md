@@ -76,7 +76,7 @@ The first try at shrinking crashed the app at launch, so nothing was blocked. A 
 
 ## Worth doing next, not done here
 
-1. **Use a release-type build for daily use.** Developer builds, like the `internal` one, open in 2,091 ms against 925 ms for the release type (24 runs each, same code). Changing `internal` would also remove its developer tools, so that's a choice to make.
+1. **Use a release-type build for daily use.** Developer builds, like the `internal` one, open in 2,091 ms against 925 ms for the release type (24 runs each, same code, measured on `debug`, which `internal` copies). Changing `internal` would also remove its developer tools, so that's a choice to make.
 2. **Time it on a phone** with the benchmark app, which has its own app id and can sit next to the real one.
 
 ## Measure it again
