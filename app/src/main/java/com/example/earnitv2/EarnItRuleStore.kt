@@ -167,7 +167,7 @@ object EarnItRuleStore {
         policy: FeatureAccessPolicy = FeatureAccessPolicy.current(context)
     ): List<Rule> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val decodedRules = decodeRules(prefs.getString(KEY_RULES, null))
+        val decodedRules = savedRules(prefs.getString(KEY_RULES, null))
         val expiredPauseRuleIds = EarnItPauseStore.expiredRuleIds(context)
         val savedRules = if (expiredPauseRuleIds.isEmpty()) {
             decodedRules
@@ -566,6 +566,18 @@ object EarnItRuleStore {
                 encodeAppWebsites(rule.appWebsites).takeIf { it.isNotEmpty() }
             ).joinToString(RULE_FIELD_SEPARATOR) { encodeField(it) }
         }
+    }
+
+    private class Decoded(val rawValue: String, val uses24Hour: Boolean, val rules: List<Rule>)
+
+    @Volatile private var lastDecoded: Decoded? = null
+
+    /** Rules are read many times a second and rarely change. Their labels also depend on the 24-hour setting. */
+    internal fun savedRules(rawValue: String?): List<Rule> {
+        rawValue ?: return emptyList()
+        val uses24Hour = ClockTime.uses24Hour
+        lastDecoded?.let { if (it.uses24Hour == uses24Hour && it.rawValue == rawValue) return it.rules }
+        return decodeRules(rawValue).also { lastDecoded = Decoded(rawValue, uses24Hour, it) }
     }
 
     internal fun decodeRules(rawValue: String?): List<Rule> {
