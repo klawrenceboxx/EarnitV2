@@ -1,7 +1,7 @@
 # Privacy Policy — EarnIt
 
 **Effective date:** August 6, 2026
-**Last updated:** December 7, 2026
+**Last updated:** December 26, 2026
 
 ---
 
@@ -9,7 +9,7 @@
 
 EarnIt is a productivity app that helps you manage your screen time by requiring productive app usage before accessing distracting apps. This policy explains what data EarnIt collects, why, and how it is handled.
 
-**The short version:** Almost everything EarnIt does stays on your device. We do not sell your data. We do not require an account. The only data that ever leaves your device is anonymous crash reports, anonymous product analytics, feedback you choose to submit, and, only if you turn on Cloud Sync, your Rules and daily Reward Time totals.
+**The short version:** Almost everything EarnIt does stays on your device. We do not sell your data. An account is needed only for Cloud Sync. What leaves your device is crash reports, product analytics, feedback you choose to submit and, only if you turn on Cloud Sync, your Rules, daily Reward Time totals, daily commitments and whether Strict Mode is on. If Android backup is on, Android also keeps a copy of most of the app's data in your own Google account.
 
 ---
 
@@ -17,7 +17,7 @@ EarnIt is a productivity app that helps you manage your screen time by requiring
 
 ### 1.1 Data stored on your device only
 
-The following data is created and stored entirely on your device. It is never transmitted to any server, with one exception: your Rules are uploaded if you choose to turn on Cloud Sync (section 1.6).
+The following data is created and stored entirely on your device. EarnIt does not send it to us, except for what Cloud Sync uploads if you turn it on (section 1.6). If Android backup is on, Android copies it to your own Google account, apart from Cloud Sync sign-in details and Strict Mode settings.
 
 | Data | Purpose |
 |---|---|
@@ -29,13 +29,13 @@ The following data is created and stored entirely on your device. It is never tr
 | Onboarding and setup progress | Remembering whether you have completed setup |
 | Analytics history | Populating the Today and 7-day analytics views |
 
-**We do not upload your app usage history, your commitments, or your personal usage patterns to any server. Your Rules are uploaded only if you turn on Cloud Sync.**
+**We do not upload your app usage history. Your Rules, daily Reward Time totals and commitments are uploaded only if you turn on Cloud Sync.**
 
 ### 1.2 Anonymous installation identifier
 
 When you first open EarnIt, a random UUID is generated and stored on your device. This identifier:
 
-- Is not linked to your name, email, Apple ID, Google account, or any personally identifying information
+- Is not linked to your name, email or Google account, unless you give us your email in a feedback form: that form also includes this identifier
 - Is used only to de-duplicate crash reports and analytics events from the same device across sessions
 - Is shared with PostHog (analytics) and Firebase Crashlytics (crash reporting) as described below
 
@@ -50,8 +50,13 @@ Examples of events collected:
 - Rule created or deleted
 - Feedback submitted
 - Onboarding steps completed
+- A Deep Work session finished, and how long it lasted
+- A Rule paused, and for how many minutes
+- A blocked app or website was opened, and the type of Rule that blocked it (not which app or website)
 
-**What is NOT collected in analytics:** the names of your apps, the content of your commitments, your personal usage amounts, or any content you type.
+**What is NOT collected in analytics:** the names of your apps or websites, the content of your commitments, how long you use each app, or any content you type.
+
+PostHog also records standard device details with each event: device model, Android version, language, time zone, network type and carrier, and an approximate location worked out from your IP address.
 
 PostHog's privacy policy: [https://posthog.com/privacy](https://posthog.com/privacy)
 
@@ -61,7 +66,7 @@ Data is associated only with your anonymous installation ID. PostHog is configur
 
 EarnIt uses [Firebase Crashlytics](https://firebase.google.com/products/crashlytics) to automatically report app crashes. Crash reports include:
 
-- The exception type and a sanitized stack trace
+- The exception type, its message and a stack trace. PostHog receives these too
 - Your anonymous installation ID
 - Device model, Android version, and app version
 - The screen or route where the crash occurred
@@ -78,7 +83,7 @@ If you choose to submit feedback through the in-app feedback form, we collect:
 - The message you write
 - Your email address, if you choose to provide it (optional)
 - A screenshot, if you choose to attach one (optional)
-- Technical diagnostics: app version, Android version, device model, active rule count (not rule content), permission status, whether the device was online, your anonymous installation ID
+- Technical diagnostics: app version, Android version, device model, language, the screen you were on, how many Rules of each type are active (not their content), whether Strict Mode is on, permission status, whether the device was online, how long the app had been running, a session ID, and your anonymous installation ID
 
 Feedback is submitted to our backend (Supabase) and used only to understand and respond to your report. If you provide an email address, we may reply to your feedback. We will not use your email for marketing.
 
@@ -94,8 +99,10 @@ When Cloud Sync is on, we store on our backend (Supabase):
 - Your Rules: the apps you earn with, the apps and websites you block (app identifiers, app names, and website domains), exchange rate, schedule, and requirements
 - A random device identifier and the time each Rule was last changed, used to merge changes between devices
 - Per Rule, per day and per device: how many seconds of Reward Time were earned and spent, and how many seconds of each Complete-to-Unlock requirement were done. Each device deletes its own totals after seven days
+- Your daily commitment (Benjamin Franklin Mode): what you wrote, why it matters, and your evening answer and reflection. These are kept until your account is deleted
+- Whether Strict Mode is on, so the Chrome extension can follow it
 
-Cloud Sync does **not** upload your app usage history (which apps you opened and when), analytics, Deep Work sessions, or daily commitments.
+Cloud Sync does **not** upload your app usage history (which apps you opened and when), analytics, or Deep Work sessions.
 
 Only your signed-in account can read or change your synced Rules. We do not use your email for marketing. Signing out stops syncing and leaves your Rules on your device. To have your account and synced Rules deleted, contact us at the email below.
 
@@ -105,12 +112,13 @@ Only your signed-in account can read or change your synced Rules. We do not use 
 
 | Permission | Why we need it |
 |---|---|
-| **Accessibility Service** | Required to detect which app is in the foreground so EarnIt can enforce your Rules. EarnIt reads only the package name of the foreground app — it does not read the content of any app. |
+| **Accessibility Service** | Required to detect which app is in the foreground so EarnIt can enforce your Rules. EarnIt reads which app is in the foreground. In Chrome it also reads the address bar, to know which website is open. It keeps no history of the sites you visit and does not collect the content of pages or apps. |
 | **Usage Access** (`PACKAGE_USAGE_STATS`) | Required to measure how long you spend in your productive (Earn) apps, so we can calculate Reward Time earned. This data stays on your device. |
+| **Do Not Disturb access** | Optional. Used to silence notifications during a Deep Work session, and to turn them back on afterwards. |
 | **Post Notifications** | Used to send optional daily commitment reminders for Benjamin Franklin Mode. You can disable these at any time in your device's notification settings. |
 | **Receive Boot Completed** | Used to reschedule Benjamin Franklin Mode notification reminders after your device restarts. |
 | **Schedule Exact Alarm** | Used to deliver Benjamin Franklin Mode reminders at your chosen times. |
-| **Internet** | Used to submit feedback, send anonymous analytics events and crash reports, and sync your Rules and Reward Time totals if you turn on Cloud Sync. |
+| **Internet** | Used to submit feedback, send anonymous analytics events and crash reports, and sync the data in section 1.6 if you turn on Cloud Sync. |
 
 ---
 
@@ -124,7 +132,7 @@ Data is shared only with the following service providers, and only to the extent
 |---|---|---|
 | PostHog | Anonymous product analytics | Anonymous events, installation ID |
 | Firebase (Google) | Crash reporting | Crash diagnostics, installation ID |
-| Supabase | Feedback storage; optional Cloud Sync | Feedback submissions (only when you submit feedback); your email, Rules and daily Reward Time totals (only if you turn on Cloud Sync) |
+| Supabase | Feedback storage; optional Cloud Sync | Feedback submissions (only when you submit feedback); your email and the data in section 1.6 (only if you turn on Cloud Sync) |
 
 All providers are used solely to operate and improve EarnIt.
 
@@ -134,11 +142,11 @@ All providers are used solely to operate and improve EarnIt.
 
 | Data type | Retention |
 |---|---|
-| On-device data (Rules, usage, commitments) | Kept until you clear the app's data or uninstall |
+| On-device data (Rules, usage, commitments) | Kept until you clear the app's data or uninstall. A copy may stay in your Google account's Android backup |
 | Anonymous analytics events | Retained by PostHog per their data retention settings |
 | Crash reports | Retained by Firebase Crashlytics per their data retention settings |
 | Feedback submissions | Retained as long as needed for support purposes, then deleted |
-| Cloud Sync account and synced Rules | Kept until you ask us to delete your account |
+| Cloud Sync account, synced Rules and commitments | Kept until you ask us to delete your account |
 
 ---
 

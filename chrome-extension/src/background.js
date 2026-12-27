@@ -217,7 +217,16 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("src/ui/options.html?welcome=1") });
   }
+  await startInOpenTabs();
 });
+
+/** Tabs that were already open have no content script after an install, and a cut-off one after an update. */
+async function startInOpenTabs() {
+  const open = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"], discarded: false });
+  await Promise.all(open.map(({ id }) =>
+    chrome.scripting.executeScript({ target: { tabId: id }, files: ["src/content.js"] }).catch(() => {}) // e.g. the Web Store
+  ));
+}
 
 chrome.runtime.onStartup.addListener(() => chrome.idle.setDetectionInterval(IDLE_SECONDS));
 
@@ -290,35 +299,72 @@ function syncSoon() {
 
 async function recheckAllTabs() {
   const tabs = await chrome.tabs.query({});
-  for (const tab of tabs) if (tab.id != null && tab.url) redirectIfBlocked(tab.id, tab.url);
+  for (const tab of tabs) {
+    if (tab.id == null || !tab.url) continue;
+    redirectIfBlocked(tab.id, tab.url);
+    if (tab.audible) heardSound(tab.id); // a rule or a pause may have changed whether it costs time
+  }
+}
+
+// ---------- Sound playing out of focus ----------
+
+/** Pages can't tell that their tab is playing sound, so tell them. Only one that isn't in focus acts on it. */
+function heardSound(tabId) {
+  chrome.tabs.sendMessage(tabId, { type: "sound" }).catch(() => {}); // e.g. a page extensions can't run in
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.audible) heardSound(tabId);
+});
+
+// Up to when each rule's Reward Time has been paid, so two tabs playing at once don't both pay for the same second.
+const paidUntil = new Map();
+const CLOCK_MOVED_MS = 60_000;
+
+/** How many of the `seconds` ending at `at` (the page's clock) nobody has paid this rule for yet. */
+function unpaidSeconds(rule, seconds, at) {
+  if (!at) return seconds; // a page still running the script from before an update
+  const until = paidUntil.get(rule.id) ?? 0;
+  if (until - at > CLOCK_MOVED_MS || until <= at - seconds * 1000) {
+    paidUntil.set(rule.id, at); // nothing paid in this stretch, or the clock was set back
+    return seconds;
+  }
+  paidUntil.set(rule.id, Math.max(until, at));
+  return Math.min(seconds, Math.max(0, Math.round((at - until) / 1000)));
 }
 
 // ---------- Messages from the content script and extension pages ----------
 
 const handlers = {
-  async tick({ url, elapsedMs }, sender) {
+  async tick({ url, elapsedMs, at, unfocused }, sender) {
+    // Chrome loads likely next pages out of sight. Judging one here would replace the tab being used.
+    if (sender.documentLifecycle === "prerender") return { allowed: true };
     const tabId = sender.tab?.id;
-    const seconds = Math.min(MAX_TICK_SECONDS, Math.max(0, Math.round((elapsedMs || 0) / 1000)));
+    const audible = Boolean(sender.tab?.audible);
+    // Out of focus, only sound costs time.
+    const seconds = unfocused && !audible ? 0 : Math.min(MAX_TICK_SECONDS, Math.max(0, Math.round((elapsedMs || 0) / 1000)));
     const idle = await chrome.idle.queryState(IDLE_SECONDS);
     const host = hostFromUrl(url);
     if (!host) return { allowed: true };
     const trail = tabId != null ? await visit(tabId, url) : Research.emptyTrail();
     const out = await withState((state) => {
       let earnSeconds = seconds;
-      if (idle !== "active") earnSeconds = 0; // away from keyboard: no earning
-      if (idle === "locked") return { result: summarise(state, url, evaluateUrl(state, url, trail)) };
+      if (idle !== "active" || unfocused) earnSeconds = 0; // away from the keyboard or from this page: no earning
+      if (idle === "locked" && !audible) return { result: summarise(state, url, evaluateUrl(state, url, trail)) };
       // Idle time still spends reward (e.g. a video playing) but never earns it.
       const result = applyActivity({
         ...ctx(state),
         host,
         seconds,
         earnSeconds,
+        unpaidSeconds: (rule) => unpaidSeconds(rule, seconds, at),
         spend: !researchOn(state, Research.researchPlace(url)?.site),
       });
       const runtime = runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger);
       const enriched = withResearch(state, url, trail, { ...result, host, runtime });
       return { result: summarise(state, url, enriched), save: ["ledger"] };
     });
+    out.playing = audible && out.allowed && out.remainingSeconds != null;
     if (tabId != null) setBadge(tabId, out.allowed && out.remainingSeconds != null ? "spending" : out.earning ? "earning" : null);
     if (!out.allowed && tabId != null) {
       try {

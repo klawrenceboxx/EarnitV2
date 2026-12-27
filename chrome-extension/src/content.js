@@ -1,9 +1,16 @@
 // EarnIt heartbeat. Runs on every page and reports focused time to the service worker.
-// Time only counts while this tab is visible and its window has focus.
+// Time counts while this tab is visible and its window has focus. A tab playing sound goes on spending Reward Time
+// (never earning) wherever it is; only the service worker can tell that it is playing.
 (() => {
   if (window.top !== window) return; // top frame only
+  // The service worker puts this script back into open tabs. Two copies would count time twice. (After an
+  // update the new copy runs in a world of its own, so the old, cut-off one doesn't stop it.)
+  if (globalThis.earnitRunning) return;
+  globalThis.earnitRunning = true;
+  document.querySelectorAll("[data-earnit]").forEach((el) => el.remove()); // left behind by that old copy
   const BEAT_MS = 5000;
-  let lastAt = null; // when the current focused stretch was last reported
+  let lastAt = null; // when the current stretch was last reported
+  let unfocused = false; // that stretch is sound playing while the person is somewhere else
   let timer = null;
   let pill = null;
   let card = null;
@@ -16,26 +23,53 @@
     timer = setTimeout(beat, Math.max(250, ms));
   }
 
+  /** Tell the worker about the stretch up to `now`. */
+  async function report(now) {
+    const elapsedMs = lastAt == null ? 0 : now - lastAt;
+    return chrome.runtime.sendMessage({ type: "tick", url: location.href, elapsedMs, at: now, unfocused });
+  }
+
+  // Re-check right when reward time would run out, so the gate closes on time.
+  const nextBeat = (res) => (res.remainingSeconds != null ? Math.min(BEAT_MS, res.remainingSeconds * 1000 + 300) : BEAT_MS);
+
   async function beat() {
     const now = Date.now();
-    if (!focused()) {
+    if (!focused() && !unfocused) {
       lastAt = null;
       return;
     }
-    const elapsedMs = lastAt == null ? 0 : now - lastAt;
+    const sent = report(now);
     lastAt = now;
     let res;
     try {
-      res = await chrome.runtime.sendMessage({ type: "tick", url: location.href, elapsedMs });
+      res = await sent;
     } catch {
       return; // extension reloaded; this page's script is orphaned
     }
     if (!res) return schedule(BEAT_MS);
     showPill(res);
     calmYouTube(res);
-    // Re-check right when reward time would run out, so the gate closes on time.
-    const next = res.remainingSeconds != null ? Math.min(BEAT_MS, res.remainingSeconds * 1000 + 300) : BEAT_MS;
-    schedule(next);
+    if (unfocused && !res.playing) {
+      unfocused = false; // the sound stopped
+      lastAt = null;
+      return;
+    }
+    schedule(nextBeat(res));
+  }
+
+  /** Keep counting from `since` if the worker says this tab is playing sound out of focus. */
+  function countSound(res, since) {
+    if (!res?.playing || focused() || unfocused) return;
+    unfocused = true;
+    lastAt = since;
+    schedule(nextBeat(res));
+  }
+
+  /** The worker heard sound start here. */
+  function heard() {
+    if (focused() || unfocused) return;
+    const now = Date.now();
+    report(now).then((res) => countSound(res, now), () => {});
   }
 
   function showPill(res) {
@@ -142,15 +176,20 @@
   }
 
   function wake() {
+    const now = Date.now();
     if (focused()) {
-      if (lastAt == null) lastAt = Date.now();
+      if (unfocused) {
+        report(now).catch(() => {}); // on its own, because it can't earn
+        unfocused = false;
+        lastAt = now;
+      }
+      if (lastAt == null) lastAt = now;
       schedule(0);
-    } else {
-      // Report the stretch that just ended, then stop counting.
+    } else if (!unfocused) {
+      // Report the stretch that just ended, then stop counting unless sound is still playing.
       if (lastAt != null) {
-        const elapsedMs = Date.now() - lastAt;
+        report(now).then((res) => countSound(res, now), () => {});
         lastAt = null;
-        chrome.runtime.sendMessage({ type: "tick", url: location.href, elapsedMs }).catch(() => {});
       }
       clearTimeout(timer);
     }
@@ -160,12 +199,17 @@
   window.addEventListener("focus", wake);
   window.addEventListener("blur", wake);
   window.addEventListener("pageshow", wake);
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === "sound") heard();
+  });
   // First check as early as possible so a gated page closes before it is used.
-  chrome.runtime.sendMessage({ type: "tick", url: location.href, elapsedMs: 0 }).then(
+  const openedAt = Date.now();
+  report(openedAt).then(
     (res) => {
       if (!res) return;
       showPill(res);
       calmYouTube(res);
+      countSound(res, openedAt);
     },
     () => {}
   );

@@ -50,6 +50,8 @@ object DomainMatcher {
     fun matches(blockedDomain: String, currentHost: String): Boolean {
         val blocked = DomainNormalizer.normalize(blockedDomain) ?: return false
         val current = normalizeObservedHost(currentHost) ?: return false
+        // The block screen and the spending tick re-check the Rule's own entry, which for a category is its token.
+        if (blocked == current) return true
         WebsiteCategory.fromToken(blocked)?.let { return it.matches(current) }
         val names = renamedSites.firstOrNull { blocked in it } ?: setOf(blocked)
         return names.any { current == it || current.endsWith(".$it") }

@@ -112,7 +112,8 @@ Clients delete their own rows older than seven days once a day.
 
 Each phone publishes one `sync_records` row: `collection = 'strict'`, `record_id = 'android:<device id>'`,
 payload `{ "protecting": true|false, "v": 1 }`. It is pushed when it changes and once a day.
-Chrome reads every `strict` row on each sync; while any non-deleted v1 row says `protecting`, Chrome
+Chrome reads every `strict` row on each sync; while any non-deleted v1 row that the server received in the
+last three days says `protecting` (so a lost or reinstalled phone can't lock Chrome forever), Chrome
 treats Strict Mode as on (rules locked, pauses only stricter, chrome://extensions guarded). Chrome
 never writes these rows and can't switch it off: turning Strict Mode off on the phone does. Chrome
 keeps the last known state while offline or signed out, so signing out doesn't lift it.
@@ -144,6 +145,9 @@ One pass (`CloudSyncEngine.sync` / `src/sync/engine.js`):
 2. Fetch the server's rows.
 3. Per record, the higher `updated_at_ms` wins; ties go to the higher `device_id`. Identical content is a no-op.
 4. Push local winners, apply remote winners locally, save the journal.
+
+The journal is kept when someone signs out and is used again only if the same account signs back in. Without it, every
+local Rule would look newly edited and overwrite what changed on the other device in the meantime.
 
 The server repeats rule 3 in a trigger, so a stale push can never replace a newer row.
 

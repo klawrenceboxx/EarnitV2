@@ -47,7 +47,8 @@ internal fun EditGateScreen(
     totalSeconds: Int,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    deleting: Boolean = false
 ) {
     val done = state == EditGateState.Complete
     val remaining = if (done) 0 else countdownSeconds
@@ -73,12 +74,13 @@ internal fun EditGateScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Edit $ruleName?",
+                text = if (deleting) "Delete $ruleName?" else "Edit $ruleName?",
                 style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Take a breath. Editing opens when the timer ends, so it's a choice, not an impulse.",
+                text = if (deleting) "Take a breath. Deleting removes this rule and its Reward Time for good."
+                else "Take a breath. Editing opens when the timer ends, so it's a choice, not an impulse.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -107,7 +109,7 @@ internal fun EditGateScreen(
             }
         }
         PrimaryPillButton(
-            text = if (done) "Edit rule" else "Edit available in ${editGateClock(remaining)}",
+            text = "${if (deleting) "Delete" else "Edit"} ${if (done) "rule" else "available in ${editGateClock(remaining)}"}",
             onClick = onContinue,
             enabled = done
         )

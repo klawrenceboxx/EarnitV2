@@ -65,7 +65,7 @@ internal class CloudSyncStore(context: Context) {
     }
 
     fun saveSession(session: CloudSession) {
-        val previousUserId = prefs.getString(KEY_USER_ID, null)
+        val previousUserId = prefs.getString(KEY_USER_ID, null) ?: prefs.getString(KEY_JOURNAL_USER_ID, null)
         val editor = prefs.edit()
             .putString(KEY_USER_ID, session.userId)
             .putString(KEY_EMAIL, session.email)
@@ -74,18 +74,22 @@ internal class CloudSyncStore(context: Context) {
             .putLong(KEY_EXPIRES_AT, session.expiresAtMillis)
         // The journal describes one account's server state. Never carry it to another account.
         if (previousUserId != null && previousUserId != session.userId) editor.remove(KEY_RULE_JOURNAL)
-        editor.commit()
+        editor.remove(KEY_JOURNAL_USER_ID).commit()
     }
 
-    /** Forgets the account. Local Rules are left exactly as they are. */
+    /**
+     * Forgets the account. Local Rules are left exactly as they are. The journal stays, with whose it is,
+     * so signing back in still knows which edits happened here and which elsewhere.
+     */
     fun clearSession() {
+        val owner = prefs.getString(KEY_USER_ID, null) ?: prefs.getString(KEY_JOURNAL_USER_ID, null)
         prefs.edit()
+            .putString(KEY_JOURNAL_USER_ID, owner)
             .remove(KEY_USER_ID)
             .remove(KEY_EMAIL)
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_EXPIRES_AT)
-            .remove(KEY_RULE_JOURNAL)
             .remove(KEY_LAST_SYNC_AT)
             .remove(KEY_LAST_OUTCOME)
             .remove(KEY_LEDGER_SIGNATURE)
@@ -151,6 +155,7 @@ internal class CloudSyncStore(context: Context) {
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_EXPIRES_AT = "expires_at"
         private const val KEY_RULE_JOURNAL = "rule_journal"
+        private const val KEY_JOURNAL_USER_ID = "journal_user_id"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_LAST_OUTCOME = "last_outcome"
@@ -276,6 +281,8 @@ internal class CloudSyncEngine(
         val byId = LinkedHashMap(current.associateBy { it.id })
         plan.applyUpserts.forEach { record ->
             val remoteRule = RuleSyncCodec.decode(record.recordId, record.payloadJson) ?: return@forEach
+            // Made on another device: earn from then, not from whenever this phone hears about it.
+            if (record.recordId !in byId) RewardLedger.startEarningFrom(context, record.recordId, record.updatedAtMillis)
             byId[record.recordId] = RuleSyncCodec.mergeIntoLocal(byId[record.recordId], remoteRule)
         }
         plan.applyDeletes.forEach { byId.remove(it) }

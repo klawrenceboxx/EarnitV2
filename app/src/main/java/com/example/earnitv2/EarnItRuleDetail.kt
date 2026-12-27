@@ -122,6 +122,7 @@ internal fun EarnItRuleDetail(
     val rule = homeRule.rule
     var nowMillis by remember(rule.id) { mutableStateOf(System.currentTimeMillis()) }
     var editGateState by remember(rule.id) { mutableStateOf(EditGateState.Hidden) }
+    var gateDeletes by remember(rule.id) { mutableStateOf(false) }
     var editCountdownSeconds by remember(rule.id) { mutableStateOf(10) }
     var pauseSheetState by remember(rule.id) { mutableStateOf(PauseSheetState.Hidden) }
     var quickPauseActive by remember(rule.id) { mutableStateOf(false) }
@@ -167,9 +168,10 @@ internal fun EarnItRuleDetail(
             state = editGateState,
             countdownSeconds = editCountdownSeconds,
             totalSeconds = 10,
-            onContinue = { onEditRule(rule) },
+            onContinue = { if (gateDeletes) onDeleteRule(rule) else onEditRule(rule) },
             onCancel = { editGateState = EditGateState.Hidden },
-            modifier = modifier
+            modifier = modifier,
+            deleting = gateDeletes
         )
         return
     }
@@ -218,11 +220,11 @@ internal fun EarnItRuleDetail(
         RuleDetailTopBar(
             rule = rule,
             onBack = logicalBack,
-            onEditRule = { editGateState = EditGateState.Counting },
+            onEditRule = { gateDeletes = false; editGateState = EditGateState.Counting },
             onQuickPause = { quickPauseActive = true },
             onMorePauseOptions = { pauseSheetState = PauseSheetState.Options },
             onOpenStrictMode = onOpenStrictMode,
-            onDeleteRule = onDeleteRule
+            onDeleteRule = { gateDeletes = true; editGateState = EditGateState.Counting }
         )
 
         if (permissionState.needsAttention) {

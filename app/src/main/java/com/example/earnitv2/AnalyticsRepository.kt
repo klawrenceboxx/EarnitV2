@@ -81,20 +81,15 @@ class AnalyticsRepository(private val context: Context) {
     private fun queryForegroundSlices(manager: UsageStatsManager, start: Long, end: Long): List<UsageSlice> {
         val events = manager.queryEvents(start, end)
         val event = UsageEvents.Event()
-        val active = mutableMapOf<String, Long>()
         val slices = mutableListOf<UsageSlice>()
+        val stretches = ForegroundStretches { packageName, began, ended ->
+            if (!isNoise(packageName)) slices += UsageSlice(packageName, maxOf(start, began), minOf(end, ended))
+        }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val packageName = event.packageName ?: continue
-            if (isNoise(packageName)) continue
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED, UsageEvents.Event.MOVE_TO_FOREGROUND -> active[packageName] = maxOf(start, event.timeStamp)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.MOVE_TO_BACKGROUND -> active.remove(packageName)?.let { began ->
-                    if (event.timeStamp > began) slices += UsageSlice(packageName, began, minOf(end, event.timeStamp))
-                }
-            }
+            stretches.add(event.eventType, event.packageName ?: continue, event.className, event.timeStamp)
         }
-        active.forEach { (packageName, began) -> if (end > began) slices += UsageSlice(packageName, began, end) }
+        stretches.finish(end)
         return slices
     }
 

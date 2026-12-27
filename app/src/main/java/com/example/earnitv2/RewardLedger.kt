@@ -21,6 +21,8 @@ object RewardLedger {
     private const val KEY_REQUIREMENT_PROGRESS_SECONDS = "requirement_progress_seconds"
     private const val KEY_TRACKED_HANDOFF_SECONDS = "tracked_handoff_seconds"
     private const val KEY_TRACKED_HANDOFF_CREDIT_CURSOR = "tracked_handoff_credit_cursor"
+    private const val KEY_REBASELINE_PENDING = "rebaseline_pending"
+    private const val KEY_EARNS_FROM = "earns_from"
     private const val KEY_DEEP_WORK_CREDITED_SECONDS = "deep_work_credited_seconds"
     private const val KEY_DEEP_WORK_PROCESSED_SESSION_IDS = "deep_work_processed_session_ids"
 
@@ -31,6 +33,28 @@ object RewardLedger {
     ) {
         val remainingRewardSeconds: Long = (rewardIssuedSeconds - rewardConsumedSeconds).coerceAtLeast(0L)
         val isUnlocked: Boolean = remainingRewardSeconds > 0L
+    }
+
+    /**
+     * Call when a Rule is made. An Earn Rule isn't paid for time in its earn apps before this, or deleting a Rule and
+     * making it again would hand the whole day back.
+     */
+    @Synchronized
+    fun startEarningFrom(context: Context, ruleId: String, atMillis: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("${ruleId}_$KEY_EARNS_FROM", atMillis)
+            .commit()
+    }
+
+    /** 0 for a Rule from before this was recorded, which keeps its whole day. */
+    private fun earnsFromMillis(context: Context, rule: EarnItRuleStore.Rule): Long {
+        if (rule.type != EarnItRuleStore.RuleType.EarnRewardTime) return 0L
+        val from = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(ruleKey(rule, KEY_EARNS_FROM), 0L)
+        val now = System.currentTimeMillis()
+        if (from <= now) return from
+        // The clock was ahead when the Rule was made. Waiting for it to catch up could stop the Rule earning for days.
+        startEarningFrom(context, rule.id, now)
+        return now
     }
 
     @Synchronized
@@ -44,13 +68,23 @@ object RewardLedger {
         val rewardIssuedSeconds = prefs.getLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), 0L)
         val rewardConsumedSeconds = prefs.getLong(ruleKey(rule, KEY_REWARD_CONSUMED_SECONDS), 0L)
         val safeProductiveSeconds = productiveUsageSecondsToday.coerceAtLeast(0L)
+        if (prefs.getBoolean(ruleKey(rule, KEY_REBASELINE_PENDING), false)) {
+            // The Rule's earn apps or hours changed today: count from here on, so earlier use is never paid twice.
+            prefs.edit()
+                .putLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), safeProductiveSeconds)
+                .remove(ruleKey(rule, KEY_REBASELINE_PENDING))
+                .commit()
+            return withRemote(context, rule, Snapshot(safeProductiveSeconds, rewardIssuedSeconds, rewardConsumedSeconds))
+        }
         val newlyEarnedSeconds = (safeProductiveSeconds - creditedSeconds).coerceAtLeast(0L)
 
         if (newlyEarnedSeconds <= 0L) {
             return withRemote(context, rule, Snapshot(creditedSeconds, rewardIssuedSeconds, rewardConsumedSeconds))
         }
 
-        val updatedRewardIssuedSeconds = rewardIssuedSeconds + issueRewardSeconds(newlyEarnedSeconds, rule)
+        // Work from running totals: rounding each small credit down on its own would lose the remainder.
+        val updatedRewardIssuedSeconds = rewardIssuedSeconds +
+            newRewardSeconds(creditedSeconds, safeProductiveSeconds, rule.rewardSecondsPerProductiveSecond)
         prefs.edit()
             .putLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), safeProductiveSeconds)
             .putLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), updatedRewardIssuedSeconds)
@@ -180,7 +214,8 @@ object RewardLedger {
     fun activeAppUsageSecondsToday(
         usageStatsManager: UsageStatsManager,
         rule: EarnItRuleStore.Rule,
-        packageName: String
+        packageName: String,
+        earnsFromMillis: Long = 0L
     ): Long {
         val now = System.currentTimeMillis()
         val startOfDay = Calendar.getInstance().apply {
@@ -191,31 +226,15 @@ object RewardLedger {
         }.timeInMillis
         val events = usageStatsManager.queryEvents(startOfDay, now)
         val event = UsageEvents.Event()
-        var foregroundStartedAt: Long? = null
         var totalMillis = 0L
-
+        val stretches = ForegroundStretches { openedPackage, startedAt, endedAt ->
+            if (openedPackage == packageName) totalMillis += activeOverlapMillis(maxOf(startedAt, earnsFromMillis), endedAt, rule)
+        }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            if (event.packageName != packageName) continue
-
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED, UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                    foregroundStartedAt = event.timeStamp
-                }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.MOVE_TO_BACKGROUND -> {
-                    val startedAt = foregroundStartedAt
-                    if (startedAt != null && event.timeStamp > startedAt) {
-                        totalMillis += activeOverlapMillis(startedAt, event.timeStamp, rule)
-                    }
-                    foregroundStartedAt = null
-                }
-            }
+            stretches.add(event.eventType, event.packageName ?: continue, event.className, event.timeStamp)
         }
-
-        val startedAt = foregroundStartedAt
-        if (startedAt != null && now > startedAt) {
-            totalMillis += activeOverlapMillis(startedAt, now, rule)
-        }
+        stretches.finish(now)
 
         return totalMillis / 1_000L
     }
@@ -236,7 +255,7 @@ object RewardLedger {
         rule: EarnItRuleStore.Rule,
         packageName: String
     ): Long {
-        return activeAppUsageSecondsToday(usageStatsManager, rule, packageName) +
+        return activeAppUsageSecondsToday(usageStatsManager, rule, packageName, earnsFromMillis(context, rule)) +
             trackedHandoffSeconds(context, rule, packageName)
     }
 
@@ -315,7 +334,7 @@ object RewardLedger {
 
             val prefs = currentPrefs(context, rule)
             val cursorKey = trackedHandoffCursorKey(rule, logicalPackageName)
-            val creditCursor = prefs.getLong(cursorKey, startedAtMillis)
+            val creditCursor = maxOf(prefs.getLong(cursorKey, startedAtMillis), earnsFromMillis(context, rule))
             val decision = trackedHandoffCreditDecision(
                 rule = rule,
                 startedAtMillis = startedAtMillis,
@@ -424,26 +443,29 @@ object RewardLedger {
         if (!prefs.contains(dayKey)) {
             migrateLegacyLedgerIfPresent(prefs, rule, today, ruleSignature)
         }
-        if (shouldResetRuleLedger(
-                storedDay = prefs.getString(dayKey, null),
-                currentDay = today,
-                storedRuleSignature = prefs.getString(signatureKey, null),
-                currentRuleSignature = ruleSignature
-            )
-        ) {
-            val editor = prefs.edit()
+        val storedDay = prefs.getString(dayKey, null)
+        val storedSignature = prefs.getString(signatureKey, null)
+        if (!shouldResetRuleLedger(storedDay, today, storedSignature, ruleSignature)) return prefs
+        val editor = prefs.edit()
+            .putString(dayKey, today)
+            .putString(signatureKey, ruleSignature)
+        if (storedDay == today && storedSignature != null) {
+            // The Rule was edited, the day did not change: time earned and spent today still counts.
+            if (earningTermsChanged(storedSignature, ruleSignature)) {
+                editor.putBoolean(ruleKey(rule, KEY_REBASELINE_PENDING), true)
+            }
+        } else {
             clearRulePackageKeys(prefs, editor, rule, KEY_REQUIREMENT_PROGRESS_SECONDS)
             clearRulePackageKeys(prefs, editor, rule, KEY_TRACKED_HANDOFF_SECONDS)
             clearRulePackageKeys(prefs, editor, rule, KEY_TRACKED_HANDOFF_CREDIT_CURSOR)
             editor
-                .putString(dayKey, today)
-                .putString(signatureKey, ruleSignature)
+                .remove(ruleKey(rule, KEY_REBASELINE_PENDING))
                 .putLong(ruleKey(rule, KEY_PRODUCTIVE_CREDITED_SECONDS), 0L)
                 .putLong(ruleKey(rule, KEY_REWARD_ISSUED_SECONDS), 0L)
                 .putLong(ruleKey(rule, KEY_REWARD_CONSUMED_SECONDS), 0L)
                 .putLong(ruleKey(rule, KEY_DEEP_WORK_CREDITED_SECONDS), 0L)
-                .commit()
         }
+        editor.commit()
         return prefs
     }
 
@@ -472,10 +494,6 @@ object RewardLedger {
                 prefs.getLong(KEY_REWARD_CONSUMED_SECONDS, 0L)
             )
             .commit()
-    }
-
-    private fun issueRewardSeconds(productiveSeconds: Long, rule: EarnItRuleStore.Rule): Long {
-        return productiveSeconds * rule.rewardSecondsPerProductiveSecond.coerceAtLeast(1) / 10L
     }
 
     private fun ruleKey(rule: EarnItRuleStore.Rule, key: String): String {
@@ -600,6 +618,19 @@ internal fun todayLedgerDay(): String = SimpleDateFormat("yyyyMMdd", Locale.US).
 
 internal fun deepWorkRewardSeconds(elapsedSeconds: Long, rewardSecondsPerProductiveSecond: Int): Long =
     elapsedSeconds.coerceAtLeast(0L) * rewardSecondsPerProductiveSecond.coerceAtLeast(1) / 10L
+
+/** Reward owed for the productive total moving from [fromSeconds] to [toSeconds]. Many small steps pay the same as one. */
+internal fun newRewardSeconds(fromSeconds: Long, toSeconds: Long, rewardSecondsPerProductiveSecond: Int): Long =
+    (deepWorkRewardSeconds(toSeconds, rewardSecondsPerProductiveSecond) -
+        deepWorkRewardSeconds(fromSeconds, rewardSecondsPerProductiveSecond)).coerceAtLeast(0L)
+
+/** True when the apps that earn, or the hours they earn in, differ between two saved Rule signatures. */
+internal fun earningTermsChanged(before: String, after: String): Boolean {
+    val old = before.split('|')
+    val new = after.split('|')
+    // Signature order: type | earn apps | locked apps | ratio | days | hours | requirements | domains
+    return listOf(0, 1, 4, 5).any { old.getOrNull(it) != new.getOrNull(it) }
+}
 
 internal fun shouldResetRuleLedger(
     storedDay: String?,

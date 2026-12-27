@@ -30,11 +30,10 @@ class AnalyticsScreenTest {
         compose.setContent {
             EarnitV2Theme {
                 EarnItHome(
-                    rules = emptyList(), permissionState = permissionReady, manageRulesOpen = false,
+                    rules = emptyList(), permissionState = permissionReady,
                     deepWorkActive = false, onOpenDeepWork = {}, onAddRule = {}, onOpenEarnApp = {},
                     onOpenUsageAccessSettings = {}, onOpenAccessibilitySettings = {}, onContinueSetup = {}, onOpenSettings = {},
-                    onToggleManageRules = {}, onOpenRuleDetail = {}, onEditRule = {},
-                    onToggleRuleEnabled = {}, onDeleteRule = {}
+                    onOpenRuleDetail = {}
                 )
             }
         }

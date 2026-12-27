@@ -45,7 +45,6 @@ data class HomeRuleUiState(
 fun EarnItHome(
     rules: List<HomeRuleUiState>,
     permissionState: PermissionSetupUiState,
-    manageRulesOpen: Boolean,
     deepWorkActive: Boolean,
     deepWorkPremium: Boolean = true,
     onOpenDeepWork: () -> Unit,
@@ -55,11 +54,7 @@ fun EarnItHome(
     onOpenAccessibilitySettings: () -> Unit,
     onContinueSetup: () -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleManageRules: () -> Unit,
     onOpenRuleDetail: (String) -> Unit,
-    onEditRule: (EarnItRuleStore.Rule) -> Unit,
-    onToggleRuleEnabled: (EarnItRuleStore.Rule) -> Unit,
-    onDeleteRule: (EarnItRuleStore.Rule) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -104,14 +99,6 @@ fun EarnItHome(
                 OutlinedButton(onClick = onAddRule, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "+ Add Rule")
                 }
-                TemporaryRuleManagement(
-                    rules = rules.map { it.rule },
-                    expanded = manageRulesOpen,
-                    onToggleExpanded = onToggleManageRules,
-                    onEditRule = onEditRule,
-                    onToggleRuleEnabled = onToggleRuleEnabled,
-                    onDeleteRule = onDeleteRule
-                )
             }
         }
     }
@@ -634,86 +621,4 @@ private fun SectionLabel(text: String) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurface
     )
-}
-
-internal fun temporaryRuleTitle(rule: EarnItRuleStore.Rule): String {
-    return when (rule.type) {
-        EarnItRuleStore.RuleType.EarnRewardTime -> EarnItUiFormatters.compactAppNames(rule.earnApps.map { it.name })
-            .ifBlank { rule.productiveName }
-        EarnItRuleStore.RuleType.CompleteToUnlock -> EarnItUiFormatters.compactAppNames(
-            rule.requirements.map { it.app.name }
-        ).ifBlank { "Complete to Unlock" }
-        EarnItRuleStore.RuleType.ScheduledBlock -> "Scheduled Block"
-    }
-}
-
-private fun temporaryRuleSubtitle(rule: EarnItRuleStore.Rule): String {
-    return when (rule.type) {
-        EarnItRuleStore.RuleType.EarnRewardTime -> "For ${rule.blockedSummary}"
-        EarnItRuleStore.RuleType.CompleteToUnlock -> "${rule.requirements.size} requirements unlock ${rule.blockedSummary}"
-        EarnItRuleStore.RuleType.ScheduledBlock -> "Blocks ${rule.blockedSummary}"
-    }
-}
-
-@Composable
-private fun TemporaryRuleManagement(
-    rules: List<EarnItRuleStore.Rule>,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    onEditRule: (EarnItRuleStore.Rule) -> Unit,
-    onToggleRuleEnabled: (EarnItRuleStore.Rule) -> Unit,
-    onDeleteRule: (EarnItRuleStore.Rule) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(onClick = onToggleExpanded, modifier = Modifier.fillMaxWidth()) {
-            Text(text = if (expanded) "Hide temporary Rule management" else "Temporary Rule management")
-        }
-        if (expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Temporary access until Rule Detail and Builder milestones replace this path.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                rules.forEach { rule ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(text = temporaryRuleTitle(rule), style = MaterialTheme.typography.titleSmall)
-                            Text(text = temporaryRuleSubtitle(rule), style = MaterialTheme.typography.bodySmall)
-                            if (rule.inactiveReason == RuleInactiveReason.PremiumExpired) {
-                                Text(
-                                    "Premium inactive · This Rule is saved, but Free supports up to 2 active Rules.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { onEditRule(rule) }) {
-                                    Text(text = "Edit")
-                                }
-                                OutlinedButton(onClick = { onToggleRuleEnabled(rule) }) {
-                                    Text(
-                                        text = when {
-                                            rule.enabled -> "Pause"
-                                            rule.inactiveReason == RuleInactiveReason.PremiumExpired -> "Activate Rule"
-                                            else -> "Resume"
-                                        }
-                                    )
-                                }
-                                OutlinedButton(onClick = { onDeleteRule(rule) }) {
-                                    Text(text = "Delete")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

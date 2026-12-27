@@ -52,6 +52,13 @@ object PlanTomorrow {
         minimumHalfHours = settings.minimumHalfHours.coerceIn(MIN_HALF_HOURS, MAX_HALF_HOURS)
     )
 
+    /** Whether [updated] locks less, or later, than [current]. Strict Mode holds such a change back. */
+    fun loosens(current: PlanTomorrowSettings, updated: PlanTomorrowSettings): Boolean =
+        current.enabled && current.ifMissed != PlanMissedAction.Remind && (
+            !updated.enabled || updated.ifMissed < current.ifMissed ||
+                updated.dueMinute > current.dueMinute || updated.minimumHalfHours < current.minimumHalfHours
+            )
+
     /**
      * The plan that should have been made by now, or null. The latest deadline that has passed is the
      * one that counts: from tonight's deadline that is tomorrow, and before it, today. So a plan
@@ -209,10 +216,14 @@ object PlanTomorrowStore {
         )
     }
 
-    /** Returns false and changes nothing while a missed plan is locking the phone: planning is the way out. */
+    /**
+     * Returns false and changes nothing while a missed plan is locking the phone (planning is the way out),
+     * or when Strict Mode is on and the change would lock less.
+     */
     fun saveSettings(context: Context, settings: PlanTomorrowSettings, now: LocalDateTime = LocalDateTime.now()): Boolean {
         if (lockingPlan(context, now) != null) return false
         val clean = PlanTomorrow.normalize(settings)
+        if (PlanTomorrow.loosens(settings(context), clean) && CloudSync.strictModeProtecting(context)) return false
         prefs(context).edit()
             .putBoolean("enabled", clean.enabled)
             .putInt("due_minute", clean.dueMinute)
@@ -247,7 +258,7 @@ object PlanTomorrowStore {
         ruleId !in prefs(context).getStringSet(KEY_RULES_OFF, emptySet()).orEmpty()
 
     fun setRequiredByRule(context: Context, ruleId: String, required: Boolean): Boolean {
-        if (lockingPlan(context) != null) return false
+        if (lockingPlan(context) != null || (!required && CloudSync.strictModeProtecting(context))) return false
         val off = prefs(context).getStringSet(KEY_RULES_OFF, emptySet()).orEmpty()
         prefs(context).edit().putStringSet(KEY_RULES_OFF, if (required) off - ruleId else off + ruleId).commit()
         return true

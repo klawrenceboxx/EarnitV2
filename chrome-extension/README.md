@@ -35,7 +35,8 @@ your Android phone (Settings → Cloud Sync). Rules and today's earned time are 
   `APP_WEB_DOMAINS` in `src/core/rules.js`). Sites added here are kept on the phone.
 - Time earned on the phone can be spent here, and the other way round. Complete-to-Unlock progress
   adds up across devices (Lichess on the phone + lichess.org here count toward the same target).
-- Syncs every minute and right after a rule changes. On/off, pauses and Strict Mode stay per device;
+- Your daily commitment and its evening answer are shared too, and the phone tells Chrome whether its Strict Mode is on.
+- Syncs every minute and right after a rule changes. On/off and pauses stay per device;
   while Strict Mode locks a rule, edits or deletes from the other device don't apply to it.
 - Needs the Supabase URL and publishable key in `src/sync/config.js`. Contract: `docs/CLOUD_SYNC.md`.
 
@@ -51,15 +52,17 @@ while Strict Mode is on. The settings are per browser and don't sync. See `src/c
 
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).
-- Balances reset at midnight and whenever a rule's sites, rate or schedule change (`RewardLedger.signature`).
+- Balances reset at midnight. Editing a rule keeps the time already earned and spent today.
 - Time only earns inside the rule's schedule.
 - When several rules match, the denial order is Scheduled → Daily commitment → Complete → Out of time (`RuleAccessEvaluator`).
 - Domain normalising/matching follows `BlockedDomain.kt` (`www.`/`m.` stripped, subdomains match).
 - Pausing takes a 10-second countdown first, then pauses the rule for 5 minutes.
 
 Web-specific choices:
-- Time counts only while a tab is visible **and** its window has focus.
-- After 3 minutes with no mouse/keyboard input, earning stops (spending a playing video still counts). A locked screen counts for nothing.
+- Earning counts only while a tab is visible **and** its window has focus.
+- Spending counts then too, and whenever the tab is playing sound: behind another window, in a hidden tab, or with the
+  screen locked. Two tabs playing at once cost one second per second. A silent page out of focus costs nothing.
+- After 3 minutes with no mouse/keyboard input, earning stops (spending a playing video still counts). A locked screen counts for nothing unless the tab is playing sound.
 - Earning is derived from total focus seconds (`floor(seconds × rate / 10)`), so 1-second ticks never lose fractions.
 
 ## Code layout
@@ -96,5 +99,5 @@ After editing, hit the reload icon on the EarnIt card in `chrome://extensions`.
 ## Not in this version yet
 
 - Strict Mode limits: Chrome always lets someone right-click the toolbar icon and choose "Remove from Chrome", and Incognito windows skip EarnIt unless "Allow in Incognito" is switched on before Strict Mode starts (the setup dialog checks this). A truly unremovable lock needs Chrome enterprise policy or a desktop companion app.
-- Deep Work sessions, analytics screens, Pro paywall. Strict Mode isn't synced between devices yet.
+- Deep Work sessions, analytics screens, Pro paywall. Chrome's Strict Mode doesn't reach the phone.
 - Chrome Web Store listing.

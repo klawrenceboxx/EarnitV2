@@ -151,7 +151,7 @@ internal fun EarnItStrictModeScreen(
         title = screenTitle,
         subtitle = screenSubtitle,
         pill = if (state.lifecycleState == StrictModeLifecycleState.Active && pendingAction == null) {
-            activeSince?.let { "On since $it" } ?: "On"
+            state.expiresAtMillis?.let { "On until ${strictModeEndLabel(it, activationCountdownNowMillis)}" } ?: activeSince?.let { "On since $it" } ?: "On"
         } else null,
         onBack = logicalBack,
         snackbarHostState = snackbarHostState,
@@ -286,6 +286,14 @@ private fun StrictModeScaffold(
             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
         )
     }
+}
+
+/** The time, with the date in front when it is more than a day away. */
+internal fun strictModeEndLabel(endsAtMillis: Long, nowMillis: Long): String {
+    val time = ClockTime.label(endsAtMillis)
+    if (endsAtMillis - nowMillis < 24 * 60 * 60_000L) return time
+    val date = java.time.Instant.ofEpochMilli(endsAtMillis).atZone(java.time.ZoneId.systemDefault())
+    return "${date.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))}, $time"
 }
 
 @OptIn(ExperimentalLayoutApi::class)

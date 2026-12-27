@@ -95,7 +95,7 @@ internal object CloudSync {
      * Whether Strict Mode currently forbids weakening Rules. If the state cannot be read, assume
      * it does: holding a remote change back is always the safe direction.
      */
-    private fun strictModeProtecting(context: Context): Boolean = runCatching {
+    internal fun strictModeProtecting(context: Context): Boolean = runCatching {
         readStrictModeProtecting(context)
     }.getOrDefault(true)
 
@@ -105,9 +105,11 @@ internal object CloudSync {
         val global = GlobalStrictModeStore(
             persistence = SharedPreferencesStrictModeFoundationPersistence(context),
             pinStore = SharedPreferencesStrictModePinStore(context)
-        )
-            .globalConfiguration()
-            ?.protectsLessRestrictiveChanges() == true
+        ).run {
+            globalConfiguration()
+            completePinDeactivationIfReady() // a served PIN wait ends without EarnIt being opened
+            globalConfiguration()?.protectsLessRestrictiveChanges() == true
+        }
         val legacy = StrictModeStore(SharedPreferencesStrictModePersistence(context))
             .state()
             .lifecycleState

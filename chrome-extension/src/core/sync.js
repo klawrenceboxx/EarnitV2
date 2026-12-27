@@ -112,9 +112,13 @@ export function payloadText(rule) {
  */
 export function planRules({ localPayloads, journal, remote, now, deviceId, protectedIds = new Set() }) {
   const working = { ...journal };
+  const onServer = new Set(remote.map((r) => r.recordId));
   for (const [id, text] of Object.entries(localPayloads)) {
     const known = working[id];
-    if (!known || known.d || known.c !== text) working[id] = { c: text, t: now, d: false };
+    // Nothing is known about how old this copy is (just signed in, or restored from a backup), so a rule
+    // the server already has wins over it. Stamping it "now" undid newer edits and brought deleted rules back.
+    if (!known) working[id] = { c: text, t: onServer.has(id) ? 0 : now, d: false };
+    else if (known.d || known.c !== text) working[id] = { c: text, t: now, d: false };
   }
   for (const [id, known] of Object.entries(journal)) {
     if (!known.d && !(id in localPayloads)) working[id] = { c: "", t: now, d: true };

@@ -39,7 +39,8 @@ object RuleAccessEvaluator {
         runtimeState: (EarnItRuleStore.Rule) -> RuleRuntimeState
     ): Result {
         return evaluateMatching(rules.filter { rule ->
-            rule.enabled && rule.blockedAppForPackage(blockedPackage) != null
+            rule.enabled && blockedPackage !in PlanLockAllowedApps.NEVER_BLOCKED &&
+                rule.blockedAppForPackage(blockedPackage) != null
         }, day, minuteOfDay, runtimeState)
     }
 

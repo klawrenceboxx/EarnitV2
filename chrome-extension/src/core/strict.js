@@ -71,10 +71,18 @@ export function isRuleProtected(state, rule, pauses = {}, remote = null) {
 // Each phone publishes { v: 1, protecting } as a `strict` record (docs/CLOUD_SYNC.md). While any
 // of them protects, Chrome protects too. Chrome can't switch it off: that happens on the phone.
 
+// A phone re-sends its row at least once a day. One that was wiped, replaced or reinstalled never says
+// "off", so a row nobody has refreshed for three days stops counting.
+export const REMOTE_STALE_MS = 3 * 24 * 60 * 60_000;
+
+/** When the server last heard from that phone. The phone's own clock is only the fallback. */
+const lastHeard = (row) => Date.parse(row.server_updated_at) || Number(row.updated_at_ms) || 0;
+
 /** Sums the synced `strict` rows: { protecting, since, platforms }. */
-export function remoteFromRows(rows) {
+export function remoteFromRows(rows, now = Date.now()) {
   const on = (rows || []).filter(
-    (r) => r && !r.deleted && r.payload && r.payload.v === 1 && r.payload.protecting === true
+    (r) => r && !r.deleted && r.payload && r.payload.v === 1 && r.payload.protecting === true &&
+      now - lastHeard(r) < REMOTE_STALE_MS
   );
   return {
     protecting: on.length > 0,

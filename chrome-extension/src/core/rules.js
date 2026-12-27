@@ -369,12 +369,21 @@ export function emptyEntry(day, signature) {
   };
 }
 
-/** Returns today's ledger entry for a rule, resetting it on a new day or changed rule. */
+/**
+ * Returns today's ledger entry for a rule. Only a new day resets it: an edit must not give back time already
+ * spent, and time earned before a new rate keeps its old value.
+ */
 export function currentEntry(ledger, rule, day = todayKey()) {
   const sig = ruleSignature(rule);
   const existing = ledger[rule.id];
-  if (!existing || existing.accountingDay !== day || existing.signature !== sig) {
+  if (!existing || existing.accountingDay !== day) {
     ledger[rule.id] = emptyEntry(day, sig);
+  } else if (existing.signature !== sig) {
+    const oldRate = Number(existing.signature?.split("|")[3]) || rule.rewardSecondsPerProductiveSecond;
+    const issued = rewardIssuedSeconds(existing, { rewardSecondsPerProductiveSecond: oldRate });
+    existing.signature = sig;
+    existing.bonusIssuedSeconds = 0;
+    existing.bonusIssuedSeconds = issued - rewardIssuedSeconds(existing, rule);
   }
   return ledger[rule.id];
 }
@@ -451,6 +460,7 @@ export function applyActivity({
   host,
   seconds,
   earnSeconds = seconds, // time that counts toward earning (0 while the person is idle)
+  unpaidSeconds = () => seconds, // the part of it no other tab has already paid this rule for
   now = new Date(),
   pausedRuleIds = new Set(),
   commitments = {},
@@ -478,7 +488,7 @@ export function applyActivity({
   let result = evaluateHost(live, host, day, minute, state);
   if (spend && result.allowed && result.spendRule) {
     const entry = currentEntry(ledger, result.spendRule, dayKey);
-    consumeReward(entry, result.spendRule, seconds, remoteFor(remoteLedger, result.spendRule, dayKey));
+    consumeReward(entry, result.spendRule, unpaidSeconds(result.spendRule), remoteFor(remoteLedger, result.spendRule, dayKey));
     result = evaluateHost(live, host, day, minute, state);
   }
   return result;

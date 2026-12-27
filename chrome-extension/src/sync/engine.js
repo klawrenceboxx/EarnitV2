@@ -12,7 +12,7 @@ const REFRESH_MARGIN_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 export function emptySyncState() {
-  return { session: null, deviceId: null, journal: {}, ledgerSignature: null, pruneDay: null, lastSyncAt: 0, lastOutcome: null, lastMessage: null };
+  return { session: null, deviceId: null, journal: {}, journalUserId: null, ledgerSignature: null, pruneDay: null, lastSyncAt: 0, lastOutcome: null, lastMessage: null };
 }
 
 export function createSync({ withState, backend }) {
@@ -101,7 +101,9 @@ export function createSync({ withState, backend }) {
       }
       const localPayloads = Object.fromEntries(state.rules.filter((r) => !unreadable.has(r.id)).map((r) => [r.id, payloadText(r)]));
       const journal = Object.fromEntries(Object.entries(state.sync.journal || {}).filter(([id]) => !unreadable.has(id)));
-      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses, state.remoteStrict)).map((r) => r.id));
+      // Only this browser's own Strict Mode holds back remote edits. The phone guards its rules itself, and
+      // what we know of its Strict Mode is one pass old: using it here undid edits made right after it ended.
+      const protectedIds = new Set(state.rules.filter((r) => Strict.isRuleProtected(state.strict, r, state.pauses)).map((r) => r.id));
       const plan = planRules({ localPayloads, journal, remote, now: Date.now(), deviceId: state.sync.deviceId, protectedIds });
 
       for (const rec of plan.applyUpserts) {
@@ -198,9 +200,10 @@ export function createSync({ withState, backend }) {
   async function verifyCode(email, code) {
     const session = await backend.verifyCode(email, code);
     await withState((state) => {
-      const switched = state.sync.session?.userId && state.sync.session.userId !== session.userId;
+      const owner = state.sync.session?.userId || state.sync.journalUserId;
+      const switched = owner !== session.userId;
       // The journal describes one account's server state. Never carry it to another account.
-      state.sync = { ...state.sync, session, journal: switched ? {} : state.sync.journal, ledgerSignature: null };
+      state.sync = { ...state.sync, session, journalUserId: session.userId, journal: switched ? {} : state.sync.journal, ledgerSignature: null };
       return { save: ["sync"] };
     });
     return syncNow();
@@ -209,7 +212,13 @@ export function createSync({ withState, backend }) {
   async function signOut() {
     const session = await withState((state) => {
       const s = state.sync.session;
-      state.sync = { ...emptySyncState(), deviceId: state.sync.deviceId };
+      // Keep the journal: signing back in must still know which edits happened here and which elsewhere.
+      state.sync = {
+        ...emptySyncState(),
+        deviceId: state.sync.deviceId,
+        journal: state.sync.journal,
+        journalUserId: s?.userId || state.sync.journalUserId,
+      };
       state.remoteLedger = null;
       return { result: s, save: ["sync", "remoteLedger"] };
     });

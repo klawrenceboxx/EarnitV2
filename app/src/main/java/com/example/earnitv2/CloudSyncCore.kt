@@ -398,12 +398,17 @@ internal object SyncPlanner {
         protectedIds: Set<String> = emptySet()
     ): SyncPlan {
         val working = LinkedHashMap(journal)
+        val onServer = remote.filter { it.collection == collection }.map { it.recordId }.toSet()
 
         // 1. Fold local edits and deletions into the journal.
         localPayloads.forEach { (id, payload) ->
             val hash = contentHash(payload)
             val known = working[id]
-            if (known == null || known.deleted || known.contentHash != hash) {
+            if (known == null && id in onServer) {
+                // Just signed in, or restored from a backup: nobody knows how old this copy is, so the
+                // server's wins. Stamping it "now" undid newer edits and brought deleted Rules back.
+                working[id] = SyncJournalEntry(hash, 0L, deleted = false)
+            } else if (known == null || known.deleted || known.contentHash != hash) {
                 working[id] = SyncJournalEntry(hash, nowMillis, deleted = false)
             }
         }
