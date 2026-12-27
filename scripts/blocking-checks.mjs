@@ -51,6 +51,7 @@ const blocked = () => front().includes("BlockedActivity");
 const wasAutoTime = quiet("settings get global auto_time");
 quiet("input keyevent KEYCODE_WAKEUP"); quiet("wm dismiss-keyguard");
 quiet(`appops set ${app} android:get_usage_stats allow`);
+for (const name of ["POST_NOTIFICATIONS", "READ_SMS", "READ_CONTACTS", "WRITE_CONTACTS"]) quiet(`pm grant ${contacts[0]} android.permission.${name}`); // or it opens behind a question
 
 await rule({ type: "ScheduledBlock", blocked: [clock, phone] });
 open(clock); await wait(3); check("a locked app is blocked", blocked(), front());
@@ -91,6 +92,7 @@ used = await cost(8); check("still spent after the notification shade closes", u
 home(); await wait(2); used = await cost(6); check("not spent at Home", used === 0, `6 s cost ${used}`);
 open(contacts); await wait(4); const before = spent(); quiet("input keyevent KEYCODE_SLEEP"); await wait(20); quiet("input keyevent KEYCODE_WAKEUP"); await wait(2);
 used = spent() - before; check("not spent while the phone sleeps", used <= 5, `20 s asleep cost ${used}`);
+quiet("wm dismiss-keyguard"); await wait(2); used = await cost(8); check("spent again once it wakes", used >= 6 && used <= 10, `8 s cost ${used}`);
 
 await rule({ type: "EarnRewardTime", blocked: [clock], seconds: 8 });
 open(clock); await wait(14); check("blocked when Reward Time runs out", blocked() && spent() === 8, `spent ${spent()} of 8, ${front()}`);
