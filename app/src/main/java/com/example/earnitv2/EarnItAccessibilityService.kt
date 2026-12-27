@@ -674,6 +674,8 @@ class EarnItAccessibilityService : AccessibilityService() {
         if (activeBlockedPackage == targetId && activeRule?.id == rule.id) return
 
         stopActiveBlockedUsage()
+        // A last window event can come after the screen went off. Turning it on checks what is in front again.
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
         activeBlockedPackage = targetId
         activeBlockedAppName = displayName
         activeBlockedDomain = domain

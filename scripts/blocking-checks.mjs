@@ -34,22 +34,24 @@ const save = (name, body) => {
   if (debuggable) shell(`run-as ${app} sh -c 'mkdir -p shared_prefs; cat > shared_prefs/${name}.xml'`, xml);
   else receiver(`--es name ${name} --es body ${Buffer.from(xml).toString("base64")}`);
 };
-const spent = () => {
-  const ledger = debuggable ? quiet(`run-as ${app} cat shared_prefs/earnit_reward_ledger.xml`)
+const ledger = (key) => {
+  const saved = debuggable ? quiet(`run-as ${app} cat shared_prefs/earnit_reward_ledger.xml`)
     : Buffer.from(/data="([^"]*)"/.exec(receiver("--es name earnit_reward_ledger"))?.[1] ?? "", "base64").toString();
-  return Number(/reward_consumed_seconds" value="(\d+)/.exec(ledger)?.[1] ?? 0);
+  return Number(new RegExp(`${key}" value="(\\d+)`).exec(saved)?.[1] ?? 0);
 };
+const spent = () => ledger("reward_consumed_seconds"), issued = () => ledger("reward_issued_seconds");
 
 /** One Rule in the app's own stored format, plus how many seconds of Reward Time it has left. */
-async function rule({ type, blocked, start = 0, end = 1440, seconds = 0 }) {
+async function rule({ type, blocked, start = 0, end = 1440, seconds = 0, earnApp = maps, madeAt = 0 }) {
   service(false); quiet(`am force-stop ${app}`); home();
   const list = (apps) => apps.map((a) => a.join("\t")).join("\n");
-  const earn = type === "EarnRewardTime" ? [maps] : [];
+  const earn = type === "EarnRewardTime" ? [earnApp] : [];
   const fields = ["check", ...(earn[0] ?? ["", ""]), list(blocked), "2", "1,2,3,4,5,6,7", start, end, "true", type, list(earn), "", `${start}-${end}`, "v1", "1", "None", "false", ""];
   save("earnit_rule", `<string name="rules">${fields.map((f) => encodeURIComponent(f).replace(/%20/g, "+")).join("&#31;")}</string><boolean name="rules_initialized" value="true" />`);
   const signature = [type, earn.map((a) => a[0]), blocked.map((a) => a[0]).sort(), 2, "1,2,3,4,5,6,7", `${start}-${end}`, ""].join("|");
   save("earnit_reward_ledger", `<string name="check_accounting_day">${shell("date +%Y%m%d")}</string><string name="check_rule_signature">${signature}</string>` +
-    `<long name="check_productive_credited_seconds" value="${seconds * 5}" /><long name="check_reward_issued_seconds" value="${seconds}" /><long name="check_reward_consumed_seconds" value="0" />`);
+    `<long name="check_productive_credited_seconds" value="${seconds * 5}" /><long name="check_reward_issued_seconds" value="${seconds}" /><long name="check_reward_consumed_seconds" value="0" />` +
+    (madeAt ? `<long name="check_earns_from" value="${madeAt}" />` : ""));
   service(true); await wait(4);
 }
 
@@ -60,6 +62,7 @@ const blocked = () => front().includes("BlockedActivity");
 const wasAutoTime = quiet("settings get global auto_time");
 quiet("input keyevent KEYCODE_WAKEUP"); quiet("wm dismiss-keyguard");
 quiet(`appops set ${app} android:get_usage_stats allow`);
+for (const name of ["POST_NOTIFICATIONS", "READ_SMS", "READ_CONTACTS", "WRITE_CONTACTS"]) quiet(`pm grant ${contacts[0]} android.permission.${name}`); // or it opens behind a question
 
 await rule({ type: "ScheduledBlock", blocked: [clock, phone] });
 open(clock); await wait(3); check("a locked app is blocked", blocked(), front());
@@ -71,6 +74,12 @@ for (let i = 1; i <= 4; i++) {
 }
 home(); await wait(2); quiet("am start -a android.intent.action.DIAL -d tel:5551234"); await wait(3);
 check("the phone app is never blocked", front().includes("dialer"), front());
+
+home(); open(contacts); await wait(12); home(); await wait(2);
+await rule({ type: "EarnRewardTime", blocked: [clock], earnApp: contacts, madeAt: Number(shell("date +%s%3N")) });
+open(clock); await wait(4); check("a rule isn't paid for time before it was made", blocked() && issued() === 0, `earned ${issued()} s`);
+home(); open(contacts); await wait(22); home(); await wait(2); open(clock); await wait(2);
+check("it is paid for time after", issued() >= 3 && issued() <= 6, `22 s at 10:2 earned ${issued()} s`);
 
 home(); quiet("settings put global auto_time 0");
 const day = 86_400_000, now = Number(shell("date +%s%3N"));
@@ -94,6 +103,7 @@ used = await cost(8); check("still spent after the notification shade closes", u
 home(); await wait(2); used = await cost(6); check("not spent at Home", used === 0, `6 s cost ${used}`);
 open(contacts); await wait(4); const before = spent(); quiet("input keyevent KEYCODE_SLEEP"); await wait(20); quiet("input keyevent KEYCODE_WAKEUP"); await wait(2);
 used = spent() - before; check("not spent while the phone sleeps", used <= 5, `20 s asleep cost ${used}`);
+quiet("wm dismiss-keyguard"); await wait(2); used = await cost(8); check("spent again once it wakes", used >= 6 && used <= 10, `8 s cost ${used}`);
 
 await rule({ type: "EarnRewardTime", blocked: [clock], seconds: 8 });
 open(clock); await wait(14); check("blocked when Reward Time runs out", blocked() && spent() === 8, `spent ${spent()} of 8, ${front()}`);

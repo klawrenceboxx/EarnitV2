@@ -1,7 +1,7 @@
 # Bug review, December 2026
 
 Covers the Android app, the Chrome extension and what they share. The iOS app lives on its own branch and was not reviewed.
-All 2 Critical bugs and all High bugs but one are fixed here. The one left needs a product decision. Medium and Low bugs are listed, not fixed.
+All Critical and High bugs are fixed here, and one Medium bug that needed a decision. The other Medium and Low bugs are listed, not fixed.
 
 **How each bug was shown**
 
@@ -15,9 +15,9 @@ All 2 Critical bugs and all High bugs but one are fixed here. The one left needs
 
 **Run the checks**
 
-- `./gradlew test`: 578 tests, all pass. One failed before this work.
-- `node --test chrome-extension/test/*.test.js`: 74 tests, all pass.
-- `node scripts/blocking-checks.mjs`: 15 blocking checks on an emulator. All pass now; 11 failed on the old build.
+- `./gradlew test`: 584 tests, all pass. One failed before this work.
+- `node --test chrome-extension/test/*.test.js`: 81 tests, all pass.
+- `node scripts/blocking-checks.mjs`: 18 blocking checks on an emulator. All pass now. Of the first 15, 11 failed on the old build.
 - Tests that need an emulator (`connectedAndroidTest`): 29 run, 6 fail. The same 6 failed before; they look for wording and layouts that have since changed. They are in `AnalyticsScreenTest`, `FeedbackScreenTest`, `PremiumScreenTest` (2) and `WebsitePickerTest` (2).
 
 ## What was reviewed
@@ -64,7 +64,7 @@ Allow Do Not Disturb access, start Deep Work with a goal and leave EarnIt. Calls
 |---|---|---|---|
 | 11 | **Editing a rule refunded the day's spent time.** Spend it all, change the ratio, and it was back. In Chrome this happened with time earned on the phone | Test | `ddcf989`, `5b75556` |
 | 12 | **Earning lost time to rounding.** Many short visits to an earn app paid less than one long one | Test | `29519c9` |
-| 13 | **Reward Time ran down while the phone slept.** 60 s asleep cost 61 s | Emulator, Test | `88dbedb` |
+| 13 | **Reward Time ran down while the phone slept.** 60 s asleep cost 61 s. The first fix still missed a window event that arrives just after the screen goes off | Emulator, Test | `88dbedb`, `6d3e50e` |
 | 14 | **A crashed earn app kept earning.** It earned 36 s in the 35 s after it died. The same for an app left open when the phone turns off | Emulator, New test | `78ec457` |
 
 ### Strict Mode
@@ -87,6 +87,13 @@ Allow Do Not Disturb access, start Deep Work with a goal and leave EarnIt. Calls
 | 23 | **Chrome undid rule edits made on the phone right after its Strict Mode ended** | Test | `b5ce326` |
 | 24 | **Chrome preloading a blocked page replaced the tab in use** with the block page | Chrome, Test | `269affe` |
 
+### Fixed after a decision
+
+| # | Bug and how to see it | Shown by | Fix |
+|---|---|---|---|
+| 28 | **Chrome: a video kept playing for free when Chrome wasn't the focused window.** Play one on a reward site and click another program or tab: spending stopped. 15 s cost 0 s, now 15 s. Decision: any tab playing sound costs time | Chrome, Test | `b4618aa` |
+| 39 | **Deleting a rule and making it again refunded the day** (Medium). A new rule was paid for all of today's time in its earn apps: 43 s on the emulator, now 0. Decision: a rule earns only from when it is made | Emulator, New test | `7903049` |
+
 ### Alarms, privacy and numbers
 
 | # | Bug and how to see it | Shown by | Fix |
@@ -103,13 +110,9 @@ Also fixed: the insight that claimed EarnIt caused a change (`f67d78e`), whose t
 - When two rules lock the same app, both stay on and the app needs time in both. Chrome already worked this way.
 - Adding an earn app counts as loosening a rule. Two existing tests said the opposite, so they were changed.
 - Editing a rule keeps the time earned and spent that day. The extension used to clear both, and one test expected that.
+- A tab playing sound on a reward site costs time even when it is hidden, behind another window or behind a locked screen. It never earns there. A silent video out of focus is still free.
+- A new Earn Rule starts at zero, even if its earn apps were already used today. Rules from before this version keep their day. Complete to Unlock rules still count the whole day.
 - The extension asks for one more permission, `scripting`, to reach tabs that are already open.
-
-## High, waiting for a decision
-
-**28. A video keeps playing for free when Chrome isn't the focused window.** Test.
-Play a video on a reward site and click the address bar or another program: spending stops while the video plays. The extension's README describes counting only a focused window as intended, so it wasn't changed.
-Suggested: keep counting while a tab plays sound.
 
 ## Medium (not fixed)
 
@@ -132,7 +135,6 @@ Suggested: keep counting while a tab plays sound.
 | # | Bug and how to see it | Shown by |
 |---|---|---|
 | 38 | Changing the date or time zone and back refunds spent time | Test |
-| 39 | Deleting a rule and making it again refunds the day. Needs a decision: should new rules earn only from when they are made? | Read |
 | 40 | Using an earn app during Deep Work is paid twice | Read |
 | 41 | A Gemini session saved before a restart is paid for the whole gap, 8 hours in the test | Test |
 | 42 | Chrome: a Complete to Unlock rule that lists an app and its own website can never be finished | Test |

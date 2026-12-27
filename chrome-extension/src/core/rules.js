@@ -460,6 +460,7 @@ export function applyActivity({
   host,
   seconds,
   earnSeconds = seconds, // time that counts toward earning (0 while the person is idle)
+  unpaidSeconds = () => seconds, // the part of it no other tab has already paid this rule for
   now = new Date(),
   pausedRuleIds = new Set(),
   commitments = {},
@@ -487,7 +488,7 @@ export function applyActivity({
   let result = evaluateHost(live, host, day, minute, state);
   if (spend && result.allowed && result.spendRule) {
     const entry = currentEntry(ledger, result.spendRule, dayKey);
-    consumeReward(entry, result.spendRule, seconds, remoteFor(remoteLedger, result.spendRule, dayKey));
+    consumeReward(entry, result.spendRule, unpaidSeconds(result.spendRule), remoteFor(remoteLedger, result.spendRule, dayKey));
     result = evaluateHost(live, host, day, minute, state);
   }
   return result;

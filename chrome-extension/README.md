@@ -59,8 +59,10 @@ Shared behaviour with Android:
 - Pausing takes a 10-second countdown first, then pauses the rule for 5 minutes.
 
 Web-specific choices:
-- Time counts only while a tab is visible **and** its window has focus.
-- After 3 minutes with no mouse/keyboard input, earning stops (spending a playing video still counts). A locked screen counts for nothing.
+- Earning counts only while a tab is visible **and** its window has focus.
+- Spending counts then too, and whenever the tab is playing sound: behind another window, in a hidden tab, or with the
+  screen locked. Two tabs playing at once cost one second per second. A silent page out of focus costs nothing.
+- After 3 minutes with no mouse/keyboard input, earning stops (spending a playing video still counts). A locked screen counts for nothing unless the tab is playing sound.
 - Earning is derived from total focus seconds (`floor(seconds × rate / 10)`), so 1-second ticks never lose fractions.
 
 ## Code layout

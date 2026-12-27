@@ -281,6 +281,8 @@ internal class CloudSyncEngine(
         val byId = LinkedHashMap(current.associateBy { it.id })
         plan.applyUpserts.forEach { record ->
             val remoteRule = RuleSyncCodec.decode(record.recordId, record.payloadJson) ?: return@forEach
+            // Made on another device: earn from then, not from whenever this phone hears about it.
+            if (record.recordId !in byId) RewardLedger.startEarningFrom(context, record.recordId, record.updatedAtMillis)
             byId[record.recordId] = RuleSyncCodec.mergeIntoLocal(byId[record.recordId], remoteRule)
         }
         plan.applyDeletes.forEach { byId.remove(it) }

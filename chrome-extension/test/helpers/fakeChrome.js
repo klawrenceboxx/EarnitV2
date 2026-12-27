@@ -16,6 +16,7 @@ export function fakeChrome({ local = {}, tabs = [] } = {}) {
     _local: structuredClone(local),
     _session: {},
     _tabs: tabs,
+    _pages: {}, // tab id -> startPage()
     runtime: {
       id: "x", getURL: (p) => `chrome-extension://x/${p}`, getManifest: () => ({ version: "0", content_scripts: [{ js: ["src/content.js"] }] }),
       onInstalled: event(), onStartup: event(), onMessage: event(),
@@ -43,6 +44,7 @@ export function fakeChrome({ local = {}, tabs = [] } = {}) {
       query: async () => c._tabs,
       update: async (id, p) => { c.calls.updates.push({ id, ...p }); const t = c._tabs.find((x) => x.id === id); if (t && p.url) t.url = p.url; },
       reload: async (id) => void c.calls.reloads.push(id),
+      sendMessage: async (id, m) => { if (!c._pages[id]) throw new Error("Could not establish connection."); c._pages[id].receive(m); },
       create: async () => {},
     },
     scripting: { executeScript: async (o) => void c.calls.injected.push(o.target.tabId) },
@@ -79,17 +81,19 @@ export function startPage({ url = "https://www.youtube.com/watch?v=a", reply }) 
     pictureInPictureElement: null, querySelectorAll: () => page.media || [], querySelector: () => (page.media || [])[0] || null,
   };
   const win = { addEventListener: listen };
+  const messages = event();
   win.top = win;
   const sandbox = {
     window: win, document, location: new URL(url), console, HTMLVideoElement: class {}, Promise,
     Date: { now: () => page.now },
     setTimeout: (f, ms) => { const t = { f, at: page.now + ms }; page.timers.push(t); return t; },
     clearTimeout: (t) => { page.timers = page.timers.filter((x) => x !== t); },
-    chrome: { runtime: { id: "x", sendMessage: async (m) => { page.ticks.push({ ...m, at: page.now }); return reply(m, page); } } },
+    chrome: { runtime: { id: "x", onMessage: messages, sendMessage: async (m) => { page.ticks.push({ ...m, at: page.now }); return reply(m, page); } } },
   };
   vm.createContext(sandbox);
   page.inject = () => vm.runInContext(readFileSync(new URL("src/content.js", EXT), "utf8"), sandbox);
   page.inject();
+  page.receive = (m) => messages.fire(m, {}, () => {});
   page.fire = async (t) => { for (const f of on[t] || []) f({}); await new Promise((r) => setImmediate(r)); };
   page.advance = async (ms) => {
     const end = page.now + ms;
