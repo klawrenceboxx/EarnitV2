@@ -322,9 +322,8 @@ class EarnItAccessibilityService : AccessibilityService() {
             if (foregroundPackage !in PlanLockAllowedApps.packages(this)) return
         }
         if (browserPageObserver.isSupportedBrowser(foregroundPackage)) {
-            val activeRootPackage = rootInActiveWindow?.packageName?.toString()
-            if (activeBrowserPackage == null && activeRootPackage != foregroundPackage &&
-                event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            if (activeBrowserPackage == null && event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                rootInActiveWindow?.packageName?.toString() != foregroundPackage
             ) return
             if (activeBrowserPackage != foregroundPackage) {
                 handler.removeCallbacks(browserRetryRunnable)
@@ -512,9 +511,8 @@ class EarnItAccessibilityService : AccessibilityService() {
             return
         }
         val root = rootInActiveWindow
-        if (root?.packageName?.toString() == browserPackage &&
-            browserPageObserver.isPlaceholderVisible(browserPackage, root) &&
-            pendingWebsiteBlock != null
+        if (pendingWebsiteBlock != null && root?.packageName?.toString() == browserPackage &&
+            browserPageObserver.isPlaceholderVisible(browserPackage, root)
         ) {
             stopActiveBlockedUsage()
             launchPendingWebsiteBlock()
