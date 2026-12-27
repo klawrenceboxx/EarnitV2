@@ -132,6 +132,10 @@ object EarnItRuleStore {
             )
         }
 
+        /** On all day, every day. */
+        val isAlwaysActive: Boolean
+            get() = activeDays.containsAll(allDays) && effectiveTimeWindows.any { it.startMinute == 0 && it.endMinute == 1_440 }
+
         fun isActiveAt(day: Int, minuteOfDay: Int): Boolean {
             val safeMinute = minuteOfDay.coerceIn(0, 1_439)
             return effectiveTimeWindows.any { window ->

@@ -5,9 +5,9 @@ import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object RewardLedger {
     private const val PREFS_NAME = "earnit_reward_ledger"
@@ -22,6 +22,8 @@ object RewardLedger {
     private const val KEY_REBASELINE_PENDING = "rebaseline_pending"
     private const val KEY_DEEP_WORK_CREDITED_SECONDS = "deep_work_credited_seconds"
     private const val KEY_DEEP_WORK_PROCESSED_SESSION_IDS = "deep_work_processed_session_ids"
+    private const val MINUTE_MILLIS = 60_000L
+    private const val MINUTES_PER_DAY = 1_440L
 
     data class Snapshot(
         val productiveCreditedSeconds: Long,
@@ -182,7 +184,10 @@ object RewardLedger {
         usage: Map<String, List<Stretch>>,
         rule: EarnItRuleStore.Rule,
         packageName: String
-    ): Long = usage[packageName].orEmpty().sumOf { activeOverlapMillis(it.startMillis, it.endMillis, rule) } / 1_000L
+    ): Long {
+        val zone = TimeZone.getDefault()
+        return usage[packageName].orEmpty().sumOf { activeOverlapMillis(it.startMillis, it.endMillis, rule, zone) } / 1_000L
+    }
 
     internal fun activeProductiveUsageSecondsToday(
         context: Context,
@@ -331,22 +336,28 @@ object RewardLedger {
         editor.commit()
     }
 
-    private fun activeOverlapMillis(startMillis: Long, endMillis: Long, rule: EarnItRuleStore.Rule): Long {
+    /**
+     * How much of a stretch fell inside the Rule's days and hours, a minute at a time. The day and minute are worked
+     * out from the time zone's offset, because a Calendar for each minute of use kept a processor core busy.
+     */
+    internal fun activeOverlapMillis(
+        startMillis: Long,
+        endMillis: Long,
+        rule: EarnItRuleStore.Rule,
+        zone: TimeZone = TimeZone.getDefault()
+    ): Long {
         if (endMillis <= startMillis) return 0L
+        if (rule.isAlwaysActive) return endMillis - startMillis
         var total = 0L
-        val cursor = Calendar.getInstance().apply { timeInMillis = startMillis }
-        while (cursor.timeInMillis < endMillis) {
-            val day = cursor.toEarnItDay()
-            val minute = cursor.get(Calendar.HOUR_OF_DAY) * 60 + cursor.get(Calendar.MINUTE)
-            val nextMinute = cursor.clone() as Calendar
-            nextMinute.set(Calendar.SECOND, 0)
-            nextMinute.set(Calendar.MILLISECOND, 0)
-            nextMinute.add(Calendar.MINUTE, 1)
-            val segmentEnd = minOf(endMillis, nextMinute.timeInMillis)
-            if (rule.isActiveAt(day, minute)) {
-                total += segmentEnd - cursor.timeInMillis
-            }
-            cursor.timeInMillis = segmentEnd
+        var at = startMillis
+        while (at < endMillis) {
+            val local = at + zone.getOffset(at)
+            val localMinute = Math.floorDiv(local, MINUTE_MILLIS)
+            val segmentEnd = minOf(endMillis, at + MINUTE_MILLIS - Math.floorMod(local, MINUTE_MILLIS))
+            // 1 January 1970 was a Thursday, day 4.
+            val day = (Math.floorMod(Math.floorDiv(localMinute, MINUTES_PER_DAY) + 3L, 7L) + 1L).toInt()
+            if (rule.isActiveAt(day, Math.floorMod(localMinute, MINUTES_PER_DAY).toInt())) total += segmentEnd - at
+            at = segmentEnd
         }
         return total
     }
@@ -478,18 +489,6 @@ object RewardLedger {
 
     private fun todayKey(): String {
         return SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-    }
-
-    private fun Calendar.toEarnItDay(): Int {
-        return when (get(Calendar.DAY_OF_WEEK)) {
-            Calendar.MONDAY -> 1
-            Calendar.TUESDAY -> 2
-            Calendar.WEDNESDAY -> 3
-            Calendar.THURSDAY -> 4
-            Calendar.FRIDAY -> 5
-            Calendar.SATURDAY -> 6
-            else -> 7
-        }
     }
 }
 
