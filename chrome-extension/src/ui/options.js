@@ -6,7 +6,7 @@ import {
 } from "./common.js";
 import { ALLOWED_RATIOS, normalizeDomain, effectiveBlockedDomains, effectiveEarnDomains } from "../core/rules.js";
 import { PAUSE_LENGTHS, PAUSE_REASONS, PAUSE_WAIT_CHOICES, PAUSES_PER_DAY_CHOICES } from "../core/pauses.js";
-import { RESEARCH_SITES } from "../core/research.js";
+import { RESEARCH_SITES, NO_FEED_NAME, NO_FEED_LINE } from "../core/research.js";
 import { renderStrictCard } from "./strict-ui.js";
 import { renderSyncCard } from "./sync-ui.js";
 
@@ -383,7 +383,7 @@ function renderSettings() {
     view.replaceChildren(h("main", { class: "page" },
       h("h1", {}, "Settings"),
       h("p", { class: "section-label" }, "Pauses"), settingsRoots.pauses,
-      h("p", { class: "section-label" }, "Research mode"), settingsRoots.research,
+      h("p", { class: "section-label" }, NO_FEED_NAME), h("p", { class: "hint", style: "margin:-4px 4px 12px" }, NO_FEED_LINE), settingsRoots.research,
       h("p", { class: "section-label" }, "Strict Mode"), settingsRoots.strict,
       h("p", { class: "section-label" }, "Sync with your phone"), settingsRoots.sync,
       h("p", { class: "section-label" }, "Daily commitment"), settingsRoots.commit,
@@ -432,8 +432,9 @@ function renderPauseSettings(root) {
 }
 
 const RESEARCH_NOTES = {
-  instagram: "Search, profiles and single videos are open and free, up to 5 videos in a row. The home feed, Reels, Explore, stories and messages stay locked, even when you've earned time. To spend earned time, turn this off.",
-  youtube: "Search, channels and single videos are open and free, up to 5 videos in a row. The home feed, Shorts and subscriptions stay locked, even when you've earned time. To spend earned time, turn this off. Suggested videos are hidden, and nothing plays next by itself.",
+  instagram: "Locked even when you've earned time: home feed, Reels, Explore, stories, messages and notifications. Single posts and videos stop after 5 in a row. To spend earned time, turn this off.",
+  youtube: "Locked even when you've earned time: home feed, Shorts, subscriptions and notifications. Videos stop after 5 in a row, suggestions are hidden, and nothing plays next by itself. To spend earned time, turn this off.",
+  linkedin: "Locked even when you've earned time: home feed, notifications, messages, My Network and jobs. Single posts stop after 5 in a row. To spend earned time, turn this off.",
 };
 
 function renderResearchSettings(root) {
@@ -443,9 +444,9 @@ function renderResearchSettings(root) {
     const note = !strictOn ? RESEARCH_NOTES[site]
       : on ? `${RESEARCH_NOTES[site]} Strict Mode is on, so once it's off it can't be turned back on until Strict Mode ends.`
       : "Strict Mode is on, so this can't be turned on until it ends.";
-    return h("div", { class: "gr" }, favicon(domain), h("span", { class: "grow", style: "font-size:16px" }, `Look things up on ${name}`, h("span", { class: "sub" }, note)),
+    return h("div", { class: "gr" }, favicon(domain), h("span", { class: "grow", style: "font-size:16px" }, name, h("span", { class: "sub" }, note)),
       h("label", { class: "switch" },
-        h("input", { type: "checkbox", "aria-label": `${name} research mode`, checked: on, disabled: strictOn && !on,
+        h("input", { type: "checkbox", "aria-label": `${NO_FEED_NAME} on ${name}`, checked: on, disabled: strictOn && !on,
           onchange: async (e) => { await send("saveSettings", { settings: { [setting]: e.target.checked } }); refresh(); } }),
         h("span")));
   })));

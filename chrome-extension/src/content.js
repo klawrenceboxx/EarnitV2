@@ -38,6 +38,7 @@
       lastAt = null;
       return;
     }
+    const url = location.href;
     const sent = report(now);
     lastAt = now;
     let res;
@@ -47,8 +48,7 @@
       return; // extension reloaded; this page's script is orphaned
     }
     if (!res) return schedule(BEAT_MS);
-    showPill(res);
-    calmYouTube(res);
+    show(res, url);
     if (unfocused && !res.playing) {
       unfocused = false; // the sound stopped
       lastAt = null;
@@ -70,6 +70,13 @@
     if (focused() || unfocused) return;
     const now = Date.now();
     report(now).then((res) => countSound(res, now), () => {});
+  }
+
+  /** Bring the page in line with the worker's answer about `url`. */
+  function show(res, url) {
+    showPill(res);
+    calm(res);
+    if (url === location.href) hideFeed(Boolean(res.overFeed)); // an answer about the page before this one says nothing
   }
 
   function showPill(res) {
@@ -118,18 +125,21 @@
     pill.style.outline = last ? "2px solid #e8a79c" : "none";
   }
 
-  // YouTube in research mode: one video at a time. Suggestions are hidden, and a video stops at
-  // its end instead of starting the next one. See core/research.js for which pages are open.
+  // Open pages in No-feed mode, without their ways back to scrolling. See core/research.js for which pages are open.
+  // YouTube: one video at a time. Suggestions are hidden, and a video stops at its end instead of starting the next one.
+  // Notifications open in a panel at the same address on both sites, so the button for them is hidden.
   const SUGGESTIONS = "#related,ytd-watch-next-secondary-results-renderer,.html5-endscreen,.ytp-ce-element,.ytp-fullscreen-grid";
+  const HIDDEN = /^((www|m)\.)?youtube\.com$/.test(location.hostname) ? `${SUGGESTIONS},ytd-notification-topbar-button-renderer`
+    : /^(www\.)?instagram\.com$/.test(location.hostname) ? 'a:has(svg[aria-label="Notifications"])' : null;
   let calmStyle = null;
 
-  function calmYouTube(res) {
-    const on = Boolean(res.research) && /(^|\.)youtube\.com$/.test(location.hostname);
+  function calm(res) {
+    const on = Boolean(res.research && HIDDEN);
     if (on === Boolean(calmStyle)) return;
     if (on) {
       calmStyle = document.createElement("style");
       calmStyle.setAttribute("data-earnit", "calm");
-      calmStyle.textContent = `${SUGGESTIONS}{display:none!important}`;
+      calmStyle.textContent = `${HIDDEN}{display:none!important}`;
       document.documentElement.appendChild(calmStyle);
       document.addEventListener("timeupdate", stopAtEnd, true);
     } else {
@@ -146,6 +156,121 @@
     if (video.duration - video.currentTime > 0.6 || video.duration < 2 || !video.closest("#movie_player") || video.closest(".ad-showing")) return;
     video.pause();
     video.currentTime = 0;
+  }
+
+  // Writing a post on top of the feed (LinkedIn): everything but the site's own windows is hidden. If the site changes how
+  // it builds them, the post window can go missing too, but the feed never shows. LinkedIn has put its composer in the page,
+  // in a shadow root and in a /preload/ frame, so all three are covered.
+  const WINDOWS = '[role="dialog"]:not([class*="msg-overlay"]),[role="alertdialog"],dialog[open]';
+  const KEPT = `:is(${WINDOWS},iframe[src*="/preload/"],[role="listbox"],[class*="hoverable-content--visible"],[class*="toast"])`;
+  const FEED_CSS = `*:not(${KEPT},${KEPT} *){visibility:hidden!important}${KEPT}{visibility:visible!important}`;
+  const EDITOR = '[contenteditable="true"],[role="textbox"],textarea,input[type="file"]';
+  const COMPOSER_WAIT_MS = 15_000;
+  const SITE = /linkedin/.test(location.hostname) ? "LinkedIn" : "Instagram";
+  let composer = null; // while the feed is hidden: { timer, url, waitUntil, seen, misses, postClicked, note }
+
+  function hideFeed(on) {
+    if (on === Boolean(composer)) return;
+    if (on) {
+      composer = { timer: setInterval(watchComposer, 300), url: location.href, waitUntil: null, seen: false, misses: 0, postClicked: false, note: null };
+      document.addEventListener("click", noticePostClick, true);
+      say("The feed is hidden while you write.");
+      coverFeed();
+    } else {
+      clearInterval(composer.timer);
+      document.removeEventListener("click", noticePostClick, true);
+      composer.note.remove();
+      for (const root of pageRoots()) root.querySelectorAll('[data-earnit="feed"]').forEach((el) => el.remove());
+      composer = null;
+    }
+  }
+
+  /** The page and the shadow roots and frames a composer can be in. */
+  function pageRoots() {
+    const roots = [document];
+    for (const root of roots) {
+      for (const el of root.querySelectorAll("*")) {
+        if (el.shadowRoot && !el.closest(KEPT)) roots.push(el.shadowRoot);
+        else if (el.tagName === "IFRAME" && el.src.includes("/preload/") && el.contentDocument) roots.push(el.contentDocument);
+      }
+    }
+    return roots;
+  }
+
+  /** Put the hiding style wherever it's missing; the page may have thrown it out while loading. */
+  function coverFeed(roots = pageRoots()) {
+    for (const root of roots) {
+      if (root.nodeType === Node.DOCUMENT_NODE && root !== document) continue; // a frame holds only the composer
+      if (root.querySelector('style[data-earnit="feed"]')) continue;
+      const style = document.createElement("style");
+      style.setAttribute("data-earnit", "feed");
+      style.textContent = FEED_CSS;
+      (root.documentElement || root).appendChild(style);
+    }
+    if (!composer.note.isConnected) document.documentElement.appendChild(composer.note);
+  }
+
+  function noticePostClick(e) {
+    const button = e.composedPath().find((el) => el.matches?.('button,[role="button"]'));
+    if (button) composer.postClicked = /^(post|publish|schedule|share)$/i.test(button.textContent.trim());
+  }
+
+  function watchComposer() {
+    if (!chrome.runtime?.id) return hideFeed(false); // extension reloaded; its new copy takes over
+    if (location.href !== composer.url) {
+      composer.url = location.href;
+      schedule(0); // the worker knows whether the feed is still what's behind
+    }
+    const roots = pageRoots();
+    coverFeed(roots);
+    const windows = roots.flatMap((root) => [...root.querySelectorAll(WINDOWS)]).filter((el) => el.getBoundingClientRect().width > 0);
+    if (windows.some((el) => el.querySelector(EDITOR))) composer.seen = true;
+    if (windows.length && composer.seen) {
+      if (composer.misses >= 5) say("The feed is hidden while you write.");
+      composer.misses = 0;
+      return;
+    }
+    if (!composer.seen) {
+      if (document.readyState !== "complete") return;
+      composer.waitUntil ??= Date.now() + COMPOSER_WAIT_MS;
+      if (Date.now() > composer.waitUntil) leaveComposer({ missing: true });
+      return;
+    }
+    if (composer.postClicked && roots.some((root) => [...root.querySelectorAll('[class*="toast"]')].some((el) => /success/i.test(el.textContent)))) {
+      return leaveComposer({ posted: true });
+    }
+    // One window can replace another for a moment. And once it's really closed, the site may still be uploading: moving on by
+    // itself could lose the post, so that's left to the publish request (see background.js) or to the person.
+    if (++composer.misses !== 5) return;
+    if (composer.postClicked) say(`Keep this tab open until ${SITE} has finished posting.`, "It's posted", { posted: true });
+    else say("Post window closed. The feed stays locked.", "Done", {});
+  }
+
+  function leaveComposer(how) {
+    clearInterval(composer.timer);
+    chrome.runtime.sendMessage({ type: "composerClosed", ...how }).catch(() => {});
+  }
+
+  /** A line at the bottom while writing, or a card in the middle once there is something to press. */
+  function say(text, button, how) {
+    composer.note?.remove();
+    const note = composer.note = document.createElement("div");
+    note.setAttribute("data-earnit", "note");
+    note.setAttribute("role", "status");
+    note.style.cssText =
+      "position:fixed;left:50%;transform:translateX(-50%);visibility:visible!important;padding:12px 20px;border-radius:18px;" +
+      "background:#1a1210;color:#f5ede4;font:600 15px/1.4 'DM Sans',system-ui,-apple-system,sans-serif;text-align:center;letter-spacing:0;" +
+      (button ? "z-index:2147483647;top:40%;padding:24px 28px" : "z-index:0;bottom:16px;pointer-events:none");
+    note.append(text);
+    if (button) {
+      const b = document.createElement("button");
+      b.textContent = button;
+      b.style.cssText = "display:block;margin:16px auto 0;padding:10px 22px;border:0;border-radius:999px;visibility:visible!important;" +
+        "background:#f5b8a8;color:#3a1f18;font:inherit;cursor:pointer";
+      b.addEventListener("click", () => leaveComposer(how));
+      note.append(b);
+    }
+    document.documentElement.appendChild(note);
   }
 
   // Hovering the pill explains it: which rule, and where to earn more.
@@ -201,14 +326,17 @@
   window.addEventListener("pageshow", wake);
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type === "sound") heard();
+    if (msg?.type === "overFeed") hideFeed(true);
   });
   // First check as early as possible so a gated page closes before it is used.
   const openedAt = Date.now();
+  const openedUrl = location.href;
+  // Don't wait for the answer to hide the feed behind LinkedIn's composer; it's undone if No-feed mode turns out to be off.
+  if (/(^|\.)linkedin\.com$/.test(location.hostname) && /[?&]shareActive=true(&|$)/.test(location.search)) hideFeed(true);
   report(openedAt).then(
     (res) => {
       if (!res) return;
-      showPill(res);
-      calmYouTube(res);
+      show(res, openedUrl);
       countSound(res, openedAt);
     },
     () => {}

@@ -13,7 +13,7 @@ export const PAUSE_LENGTHS = [
 export const PAUSE_REASONS = ["For work or school", "A real break", "Messaging someone", "Honestly, just bored"];
 
 export function defaultSettings() {
-  return { pauseWaitSeconds: 10, pausesPerDay: 3, instagramResearch: false, youtubeResearch: false };
+  return { pauseWaitSeconds: 10, pausesPerDay: 3, instagramResearch: false, youtubeResearch: false, linkedinResearch: false };
 }
 
 export function normalizeSettings(s = {}) {
@@ -21,8 +21,10 @@ export function normalizeSettings(s = {}) {
   return {
     pauseWaitSeconds: PAUSE_WAIT_CHOICES.includes(s.pauseWaitSeconds) ? s.pauseWaitSeconds : d.pauseWaitSeconds,
     pausesPerDay: PAUSES_PER_DAY_CHOICES.includes(s.pausesPerDay) ? s.pausesPerDay : d.pausesPerDay,
-    instagramResearch: s.instagramResearch === true, // see research.js
+    // No-feed mode, one switch per site: see research.js. The names are what earlier versions saved.
+    instagramResearch: s.instagramResearch === true,
     youtubeResearch: s.youtubeResearch === true,
+    linkedinResearch: s.linkedinResearch === true,
   };
 }
 

@@ -1,8 +1,9 @@
 import { send, h, logo, ICON, favicon, formatLong, formatMinute, ruleTitle, scheduleLabel, requirementTotals, requirementLeft, isTodos } from "./common.js";
-import { searchUrl, profileUrl, singleVideoUrl, RESEARCH_SITES, VIDEOS_IN_A_ROW } from "../core/research.js";
+import { searchUrl, profileUrl, ownProfileUrl, composeUrl, singleVideoUrl, NO_FEED_NAME, NO_FEED_LINE, RESEARCH_SITES, VIDEOS_IN_A_ROW } from "../core/research.js";
 
 const params = new URLSearchParams(location.search);
 const target = params.get("url") || "";
+const posted = Object.hasOwn(RESEARCH_SITES, params.get("posted") ?? "") ? params.get("posted") : null; // the site a post just went to
 let host = "";
 try { host = new URL(target).hostname.replace(/^www\./, ""); } catch { /* bad url */ }
 
@@ -22,15 +23,16 @@ function commitmentCard(info) {
 
 const lockedPlace = ({ site, place }) => {
   const { name } = RESEARCH_SITES[site];
-  return { home: `Your ${name} feed is locked`, reels: `${name} Reels is locked`, shorts: `${name} Shorts is locked`, explore: `${name} Explore is locked` }[place]
+  return { home: `Your ${name} feed is locked`, reels: `${name} Reels is locked`, shorts: `${name} Shorts is locked`, explore: `${name} Explore is locked`, notifications: `${name} notifications are locked` }[place]
     || `This part of ${name} is locked`;
 };
 
-/** Research mode: look someone up from here, without passing through the feed. */
+/** No-feed mode: look someone up or write a post from here, without passing through the feed. */
 function lookupCard({ site, pastLimit, from }) {
   const alone = singleVideoUrl(target);
-  const who = site === "youtube" ? "channel" : "profile";
-  const input = h("input", { type: "text", "aria-label": `Search ${RESEARCH_SITES[site].name}`, placeholder: "A topic, or @someone", autocomplete: "off", style: "width:100%" });
+  const { name, who } = RESEARCH_SITES[site];
+  const own = ownProfileUrl(site); // LinkedIn, where people are found by name, not by @handle
+  const input = h("input", { type: "text", "aria-label": `Search ${name}`, placeholder: own ? "A person or a topic" : "A topic, or @someone", autocomplete: "off", style: "width:100%" });
   const err = h("p", { class: "error hidden", role: "alert" });
   const open = (url, problem) => {
     if (url) { location.href = url; return; }
@@ -43,32 +45,54 @@ function lookupCard({ site, pastLimit, from }) {
   input.addEventListener("blur", () => (typing = false));
   return h("form", { class: "card", style: "display:flex;flex-direction:column;gap:12px", onsubmit: (e) => {
     e.preventDefault();
-    if (input.value.trim().startsWith("@")) profile(); else search();
+    if (!own && input.value.trim().startsWith("@")) profile(); else search();
   } },
     h("p", { class: "label" }, "Looking something up?"),
     input,
     h("div", { class: "row" },
       h("button", { type: "submit", class: "btn secondary small" }, "Search"),
-      h("button", { type: "button", class: "btn secondary small", onclick: profile }, `Open ${who}`),
+      own ? h("a", { class: "btn secondary small", href: own }, "My profile") : h("button", { type: "button", class: "btn secondary small", onclick: profile }, `Open ${who}`),
       alone && !pastLimit ? h("a", { class: "btn secondary small", href: alone }, `Watch only this ${site === "youtube" ? "Short" : "reel"}`) : "",
       pastLimit && from ? h("a", { class: "btn secondary small", href: from }, "Back to where you were") : ""),
     err);
 }
 
-/** Research mode, not the rules, is what locks this page. Earned time can be used by switching it off. */
+function composeCard({ site }) {
+  return h("section", { class: "card row between" },
+    h("div", { class: "grow" },
+      h("p", { class: "label" }, "Here to post?"),
+      site === "instagram" ? h("p", { class: "small muted", style: "margin-top:6px" }, "On the next page, choose Create in the menu.") : ""),
+    h("a", { class: "btn secondary small", href: composeUrl(site) }, site === "youtube" ? "Upload a video" : "Write a post"));
+}
+
+/** After publishing in No-feed mode, in place of the feed. */
+function renderPosted(site) {
+  const { name } = RESEARCH_SITES[site];
+  document.title = "Posted · EarnIt";
+  $("eyebrow").textContent = name;
+  $("title").textContent = "Posted";
+  $("subtitle").textContent = "The feed stays locked.";
+  const own = ownProfileUrl(site);
+  $("actions").append(
+    h("button", { class: "btn block", onclick: closeTab }, "Close this tab"),
+    own ? h("a", { class: "btn secondary block", href: `${own}recent-activity/all/` }, "See my posts") : "",
+    h("a", { class: "btn secondary block", href: composeUrl(site) }, "Write another"));
+}
+
+/** No-feed mode, not the rules, is what locks this page. Earned time can be used by switching it off. */
 function renderResearchLock({ lookup, strictProtecting }) {
   const { site, pastLimit, earned, earnedSeconds } = lookup;
-  const { name } = RESEARCH_SITES[site];
-  const who = site === "youtube" ? "channel" : "profile";
-  $("eyebrow").textContent = pastLimit ? `That's ${VIDEOS_IN_A_ROW} videos in a row` : lockedPlace(lookup);
-  $("title").textContent = pastLimit ? "Pick the next one" : "You're in research mode";
+  const { name, who, items } = RESEARCH_SITES[site];
+  $("eyebrow").textContent = pastLimit ? `That's ${VIDEOS_IN_A_ROW} ${items} in a row` : lockedPlace(lookup);
+  $("title").textContent = pastLimit ? "Pick the next one" : NO_FEED_NAME;
   $("subtitle").textContent = pastLimit
-    ? `Research mode stops here so one video doesn't roll into the next. Go back to a ${who} or search and choose what to watch.`
-    : `Search, ${who}s and single videos are open and free. Scrolling stays locked, even when you've earned time.`;
+    ? `${NO_FEED_NAME} stops here so one doesn't roll into the next. Go back to a ${who} or search and choose what to open.`
+    : params.has("missing") ? `${name} didn't open its post window. Open your ${who} and start the post there.`
+    : NO_FEED_LINE;
   const settings = h("a", { href: chrome.runtime.getURL("src/ui/options.html#settings"), style: "color:var(--muted);text-decoration:underline" }, "Settings");
-  const why = earnedSeconds != null ? `You have ${formatLong(earnedSeconds)} of Reward Time. To spend it here, turn off research mode in `
-    : earned ? `You've unlocked ${name} for today. To scroll it, turn off research mode in `
-    : "Want to earn time to scroll instead? Turn off research mode in ";
+  const why = earnedSeconds != null ? `You have ${formatLong(earnedSeconds)} of Reward Time. To spend it here, turn off ${NO_FEED_NAME} in `
+    : earned ? `You've unlocked ${name} for today. To scroll it, turn off ${NO_FEED_NAME} in `
+    : `Want to earn time to scroll instead? Turn off ${NO_FEED_NAME} in `;
   return h("p", { class: "small muted", style: "text-align:center" }, why, settings, ".",
     strictProtecting ? " Strict Mode is on, so you can't turn it back on until Strict Mode ends." : "");
 }
@@ -90,14 +114,14 @@ async function render() {
   if (!info || info.allowed) {
     $("eyebrow").textContent = host ? `${host} is open` : "";
     $("title").textContent = "You're good to go";
-    $("subtitle").textContent = info?.research ? "Research mode keeps this page open. The feed stays locked." : "You earned it. Enjoy, then get back to it.";
+    $("subtitle").textContent = info?.research ? `${NO_FEED_NAME} keeps this page open. The feed stays locked.` : "You earned it. Enjoy, then get back to it.";
     actions.append(h("a", { class: "btn block", href: target }, `Continue to ${host || "the site"}`));
     return;
   }
 
   if (info.lookup) {
     const note = renderResearchLock(info);
-    content.append(lookupCard(info.lookup), commitmentCard(info));
+    content.append(lookupCard(info.lookup), info.lookup.pastLimit ? "" : composeCard(info.lookup), commitmentCard(info));
     actions.append(h("button", { class: "btn secondary block", onclick: closeTab }, "Close this tab"), note);
     return;
   }
@@ -205,7 +229,7 @@ async function closeTab() {
 // Only re-render when this site actually opens up, so typing isn't interrupted.
 // remoteLedger is time earned and Complete-to-Unlock progress made on the phone.
 chrome.storage.onChanged.addListener(async (changes, area) => {
-  if (area !== "local" || typing) return;
+  if (area !== "local" || typing || posted) return;
   if (!(changes.ledger || changes.rules || changes.pauses || changes.commitments || changes.settings || changes.remoteLedger)) return;
   const info = await send("blockInfo", { url: target });
   if (info?.allowed || changes.rules || changes.settings || changes.remoteLedger) render();
@@ -220,5 +244,9 @@ function refreshFromPhone() {
 document.addEventListener("visibilitychange", refreshFromPhone);
 setInterval(refreshFromPhone, REMOTE_REFRESH_MS);
 
-render();
-refreshFromPhone();
+if (posted) {
+  renderPosted(posted);
+} else {
+  render();
+  refreshFromPhone();
+}

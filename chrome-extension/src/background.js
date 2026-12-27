@@ -22,6 +22,7 @@ import {
 import * as Strict from "./core/strict.js";
 import * as Pauses from "./core/pauses.js";
 import * as Research from "./core/research.js";
+import { isSignInPage } from "./core/signin.js";
 import { isValidEmail } from "./core/sync.js";
 import { createSync, emptySyncState } from "./sync/engine.js";
 import { SupabaseBackend, SyncError } from "./sync/supabase.js";
@@ -94,15 +95,21 @@ function evaluateUrl(state, url, trail, now = new Date()) {
   const live = state.rules.filter((r) => r.enabled && !state.pauses[r.id]);
   const rs = runtimeStateFor(state.ledger, todayKey(now), state.commitments, state.remoteLedger);
   const result = evaluateHost(live, host, orlojDay(now), minuteOfDay(now), rs);
-  return withResearch(state, url, trail, { host, ...result, runtime: rs }, now);
+  return withOpenPages(state, url, trail, { host, ...result, runtime: rs }, now);
 }
 
-/** Is research mode switched on for this site ("instagram", "youtube")? */
+/** The rules' verdict is about a whole site. Some of its pages stay open: signing in always, others in No-feed mode. */
+function withOpenPages(state, url, trail, result, now = new Date()) {
+  if (isSignInPage(url)) return { ...result, allowed: true, primaryDenial: null, spendRule: null };
+  return withResearch(state, url, trail, result, now);
+}
+
+/** Is No-feed mode switched on for this site ("instagram", "youtube", "linkedin")? */
 function researchOn(state, site) {
   return Boolean(site) && Pauses.normalizeSettings(state.settings)[Research.RESEARCH_SITES[site].setting];
 }
 
-/** Research mode decides which pages of a site are open, as long as a rule is limiting that site right now. */
+/** No-feed mode decides which pages of a site are open, as long as a rule is limiting that site right now. */
 function withResearch(state, url, trail, result, now = new Date()) {
   if (!researchOn(state, Research.researchPlace(url)?.site)) return result;
   const limited = result.matchingRules.some((r) => r.type !== RuleType.ScheduledBlock && isActiveAt(r, orlojDay(now), minuteOfDay(now)));
@@ -124,10 +131,10 @@ async function trailFor(tabId) {
   return trails.get(tabId) || Research.emptyTrail();
 }
 
-/** Record that a tab is showing `url`, and return the trail as it stood for judging that page. */
-async function visit(tabId, url) {
+/** Record that a tab is showing `url` (`fresh`: loading it as a new page), and return the trail for judging that page. */
+async function visit(tabId, url, fresh = false) {
   const before = await trailFor(tabId);
-  const after = Research.followTrail(before, url);
+  const after = Research.followTrail(before, url, fresh);
   if (after !== before) {
     trails.set(tabId, after);
     await saveTrails();
@@ -157,6 +164,7 @@ function summarise(state, url, result, now = new Date()) {
     host: result.host,
     allowed: result.allowed,
     research: Boolean(result.research),
+    overFeed: Boolean(result.overFeed), // a post is being written on top of the feed: hide the feed
     gated: Boolean(result.matchingRules && result.matchingRules.length),
     remainingSeconds: spend,
     reason: result.primaryDenial?.reason || null,
@@ -174,7 +182,7 @@ function setBadge(tabId, mode) {
   }
 }
 
-async function redirectIfBlocked(tabId, url) {
+async function redirectIfBlocked(tabId, url, { fresh = false } = {}) {
   if (!url || url.startsWith(BLOCKED_PAGE)) return;
   if (Strict.isGuardedBrowserPage(url)) {
     const protecting = await withState((state) => ({ result: Strict.isProtectingAnywhere(state.strict, state.remoteStrict) }));
@@ -187,10 +195,13 @@ async function redirectIfBlocked(tabId, url) {
     }
     return;
   }
-  const trail = await visit(tabId, url);
+  const trail = await visit(tabId, url, fresh);
   const verdict = await withState((state) => {
     const r = evaluateUrl(state, url, trail);
-    if (r.allowed) return { result: null };
+    if (r.allowed) {
+      if (r.overFeed) chrome.tabs.sendMessage(tabId, { type: "overFeed" }).catch(() => {}); // before the page's next report
+      return { result: null };
+    }
     const day = todayKey();
     state.blockedAttempts[day] = (state.blockedAttempts[day] || 0) + 1;
     pruneAttempts(state.blockedAttempts);
@@ -231,10 +242,10 @@ async function startInOpenTabs() {
 chrome.runtime.onStartup.addListener(() => chrome.idle.setDetectionInterval(IDLE_SECONDS));
 
 chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
-  if (frameId === 0) openAlone(tabId, url).then((moved) => moved || redirectIfBlocked(tabId, url));
+  if (frameId === 0) openAlone(tabId, url).then((moved) => moved || redirectIfBlocked(tabId, url, { fresh: true }));
 });
 
-/** In research mode, open a reel link as a single video before Instagram turns it into the Reels feed. */
+/** In No-feed mode, open a reel link as a single video before Instagram turns it into the Reels feed. */
 async function openAlone(tabId, url) {
   const alone = Research.singleVideoUrl(url);
   if (!alone || !Research.isResearchPage(url)) return false;
@@ -247,6 +258,40 @@ async function openAlone(tabId, url) {
     /* tab closed */
   }
   return true;
+}
+
+// ---------- Posting in No-feed mode ----------
+
+// What LinkedIn and Instagram send when a post is published. Only these addresses are watched, never what's in them.
+const PUBLISH_REQUESTS = [
+  "https://www.linkedin.com/voyager/api/contentcreation/normShares*",
+  "https://www.linkedin.com/voyager/api/graphql?*voyagerContentcreationDashShares*",
+  "https://www.instagram.com/api/v1/media/configure*",
+];
+const AFTER_PUBLISH_MS = 2000; // the site's own finishing touches
+const publishing = new Set(); // tabs in that wait
+
+chrome.webRequest.onCompleted.addListener(({ tabId, method, statusCode }) => {
+  // Instagram answers 202 while a video isn't ready yet, then asks again.
+  if (method !== "POST" || statusCode !== 200 || tabId < 0) return;
+  publishing.add(tabId);
+  setTimeout(() => showPosted(tabId), AFTER_PUBLISH_MS);
+}, { urls: PUBLISH_REQUESTS });
+
+/** Go to the "Posted" screen from the site, or from the lock screen if the site moved on to its feed, in No-feed mode. */
+async function showPosted(tabId) {
+  publishing.delete(tabId);
+  try {
+    const shown = (await chrome.tabs.get(tabId)).url;
+    const url = shown.startsWith(BLOCKED_PAGE) ? new URL(shown).searchParams.get("url") : shown;
+    const trail = await trailFor(tabId);
+    const { research, researchLock } = await withState((state) => ({ result: evaluateUrl(state, url, trail) }));
+    if (!research && !researchLock) return;
+    // The trail still says a post is being written: the page reports once more as it closes, and must not be locked then.
+    await chrome.tabs.update(tabId, { url: `${BLOCKED_PAGE}?posted=${Research.researchPlace(url).site}` });
+  } catch {
+    /* tab closed */
+  }
 }
 
 chrome.webNavigation.onHistoryStateUpdated.addListener(({ tabId, frameId, url }) => {
@@ -358,10 +403,10 @@ const handlers = {
         seconds,
         earnSeconds,
         unpaidSeconds: (rule) => unpaidSeconds(rule, seconds, at),
-        spend: !researchOn(state, Research.researchPlace(url)?.site),
+        spend: !isSignInPage(url) && !researchOn(state, Research.researchPlace(url)?.site),
       });
       const runtime = runtimeStateFor(state.ledger, todayKey(), state.commitments, state.remoteLedger);
-      const enriched = withResearch(state, url, trail, { ...result, host, runtime });
+      const enriched = withOpenPages(state, url, trail, { ...result, host, runtime });
       return { result: summarise(state, url, enriched), save: ["ledger"] };
     });
     out.playing = audible && out.allowed && out.remainingSeconds != null;
@@ -376,13 +421,23 @@ const handlers = {
     return out;
   },
 
+  /** The person is done with the composer over the feed, or it never opened. Without it, that page is only the feed. */
+  async composerClosed({ posted, missing }, sender) {
+    const tabId = sender.tab?.id;
+    const { composing } = await trailFor(tabId);
+    if (!composing) return;
+    if (posted || publishing.has(tabId)) return showPosted(tabId);
+    const feed = `https://www.${Research.RESEARCH_SITES[composing].domain}/`;
+    await chrome.tabs.update(tabId, { url: blockedUrlFor(feed) + (missing ? "&missing=composer" : "") });
+  },
+
   async check({ url, tabId }) {
     const trail = await trailFor(tabId);
     return withState((state) => ({ result: summarise(state, url, evaluateUrl(state, url, trail)) }));
   },
 
   async blockInfo({ url }, sender) {
-    const trail = await trailFor(sender.tab?.id);
+    const trail = Research.stopComposing(await trailFor(sender.tab?.id)); // the lock screen is up, so nobody is writing
     return withState((state) => {
       const r = evaluateUrl(state, url, trail);
       const dayKey = todayKey();
@@ -393,7 +448,7 @@ const handlers = {
           allowed: r.allowed,
           reason: r.primaryDenial?.reason || null,
           research: r.allowed ? Boolean(r.research) : null,
-          // What the locked page offers instead, when research mode is on for this site.
+          // What the locked page offers instead, when No-feed mode is on for this site.
           lookup: r.researchLock
             ? { ...r.researchLock, spendRule: null, earnedSeconds: r.researchLock.spendRule ? r.runtime(r.researchLock.spendRule).remainingRewardSeconds : null }
             : null,
@@ -505,9 +560,9 @@ const handlers = {
         if (next.pauseWaitSeconds < current.pauseWaitSeconds || limit(next.pausesPerDay) > limit(current.pausesPerDay)) {
           return { result: { ok: false, error: "Strict Mode is on, so pausing can only get stricter until it ends." } };
         }
-        // Research mode opens part of a locked site, so it can be switched off here but not on.
+        // No-feed mode opens part of a locked site, so it can be switched off here but not on.
         if (Object.values(Research.RESEARCH_SITES).some(({ setting }) => next[setting] && !current[setting])) {
-          return { result: { ok: false, error: "Strict Mode is on, so research mode can't be turned on until it ends." } };
+          return { result: { ok: false, error: "Strict Mode is on, so No-feed mode can't be turned on until it ends." } };
         }
       }
       state.settings = next;

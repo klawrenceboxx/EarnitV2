@@ -465,7 +465,7 @@ export function applyActivity({
   pausedRuleIds = new Set(),
   commitments = {},
   remoteLedger = null,
-  spend = true, // false on pages that are free to use (research mode)
+  spend = true, // false on pages that are free to use (No-feed mode, signing in)
 }) {
   const day = orlojDay(now);
   const minute = minuteOfDay(now);

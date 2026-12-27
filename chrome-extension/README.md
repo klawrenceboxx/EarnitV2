@@ -40,15 +40,32 @@ your Android phone (Settings → Cloud Sync). Rules and today's earned time are 
   while Strict Mode locks a rule, edits or deletes from the other device don't apply to it.
 - Needs the Supabase URL and publishable key in `src/sync/config.js`. Contract: `docs/CLOUD_SYNC.md`.
 
-**Research mode** for Instagram and YouTube (Settings, one switch each, off by default): while an Earn Reward Time or
-Complete to Unlock rule is active for the site, search, profiles or channels, and single videos are open and don't spend
-Reward Time. The home feed, Reels, Shorts, Explore, stories, messages and subscriptions are locked, even with Reward Time
-left or the requirements done; to use that time, switch research mode off. After 5 videos in a row in one tab, the next has
-to be picked from a profile, channel or search. On YouTube, suggested videos are hidden and a video stops at its end
-instead of playing the next; a Short can be opened on its own in the ordinary player. Reel links open as `/p/<id>/`,
-because Instagram sends `/reel/<id>/` on to its endless Reels feed. Scheduled Blocks and an unanswered daily commitment
-still lock everything, and a paused rule or one outside its schedule leaves the site alone. It can be turned off but not on
-while Strict Mode is on. The settings are per browser and don't sync. See `src/core/research.js`.
+**No-feed mode** for Instagram, YouTube and LinkedIn (Settings, one switch each, off by default; called research mode up to
+0.4.8 and still in the code and saved settings). "Search, post and view profiles for free. The feed stays locked." While an
+Earn Reward Time or Complete to Unlock rule is active for the site:
+
+- Open, without spending Reward Time: search, profiles or channels, single posts and videos, writing and publishing a post,
+  comments under a post, and YouTube Studio.
+- Locked, even with Reward Time left or the requirements done: the home feed, Reels, Shorts, Explore, notifications, stories,
+  messages, subscriptions, and on LinkedIn My Network and jobs. To use that time, switch No-feed mode off.
+- After 5 videos or posts in a row in one tab, the next has to be picked from a profile, channel or search.
+- YouTube: suggested videos are hidden and a video stops at its end instead of playing the next; a Short can be opened on its
+  own in the ordinary player. Instagram: reel links open as `/p/<id>/`, because `/reel/<id>/` leads on to the endless Reels feed.
+- Notifications open in a panel on Instagram and YouTube, so the button is hidden. On Instagram it's found by its English label.
+- LinkedIn's composer opens on top of the feed (`/feed/?shareActive=true`, then plain `/feed/`). Everything but the site's own
+  windows is hidden there, and loading `/feed/` again locks it.
+- After publishing on LinkedIn or Instagram the tab goes to a "Posted" screen. EarnIt knows from the address of the publish
+  request (`webRequest`; it doesn't read or keep what's in it) or from LinkedIn's own success message. These addresses aren't
+  documented and can change; then the feed stays hidden and a button leads on.
+
+Scheduled Blocks and an unanswered daily commitment still lock everything, and a paused rule or one outside its schedule
+leaves the site alone. It can be turned off but not on while Strict Mode is on. The settings are per browser and don't sync.
+See `src/core/research.js`.
+
+**Signing in** to LinkedIn, Instagram and Facebook always works, whatever the rules, No-feed mode or a Scheduled Block say:
+sign-in, security-check and "allow this app" pages are open and don't spend Reward Time. A rule covers a whole domain, so
+these used to be locked too, which stopped connecting an account to another app. The exact pages are in `src/core/signin.js`;
+where they lead next is judged as usual.
 
 Shared behaviour with Android:
 - Days are 1 = Mon … 7 = Sun; time windows can run overnight (22:00 → 06:00).
@@ -71,7 +88,8 @@ Web-specific choices:
 manifest.json          MV3 manifest
 src/core/rules.js      Pure rule engine + ledger (no chrome.* calls; port of the Kotlin logic)
 src/core/strict.js     Pure Strict Mode lifecycle
-src/core/research.js   Pure research mode (Instagram, YouTube): which pages stay open, videos in a row
+src/core/research.js   Pure No-feed mode (Instagram, YouTube, LinkedIn): which pages stay open, videos in a row
+src/core/signin.js     Pure list of the sign-in pages that are always open
 src/core/sync.js       Pure sync parts: rule payload codec, merge planner, shared ledger sums
 src/sync/              Supabase client, sync pass, config (URL + publishable key)
 src/background.js      Service worker: state, gating, message API

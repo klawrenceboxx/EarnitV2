@@ -1,4 +1,5 @@
 import { send, h, logo, ICON, favicon, typeIcon, formatBalance, formatLong, ruleTitle, ruleStatus, popupLine, syncNotice, totalReward, blockedLabel, requirementTotals, RuleType } from "./common.js";
+import { NO_FEED_NAME, NO_FEED_LINE } from "../core/research.js";
 import { domainMatches, effectiveEarnDomains } from "../core/rules.js";
 
 const $ = (id) => document.getElementById(id);
@@ -73,8 +74,8 @@ async function render() {
         h("p", { class: "small muted", style: "margin-top:10px" }, h("strong", { class: "num", style: "color:var(--text)" }, `${formatLong(act.seconds)}`), " of Reward Time left here.")));
     } else if (act.kind === "research") {
       site.append(h("div", { class: "card" },
-        top(h("span", { class: "chip" }, "Research")),
-        h("p", { class: "small muted", style: "margin-top:10px" }, "Search, profiles and single videos are open and don't use Reward Time.")));
+        top(h("span", { class: "chip" }, NO_FEED_NAME)),
+        h("p", { class: "small muted", style: "margin-top:10px" }, NO_FEED_LINE)));
     } else {
       site.append(h("div", { class: "card" }, top(h("span", { class: "small muted" }, act.kind === "open" ? "Open right now" : "Not in any rule"))));
     }

@@ -49,6 +49,7 @@ export function fakeChrome({ local = {}, tabs = [] } = {}) {
     },
     scripting: { executeScript: async (o) => void c.calls.injected.push(o.target.tabId) },
     webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event(), onCommitted: event() },
+    webRequest: { onCompleted: event() },
     alarms: { create: () => {}, onAlarm: event() },
     idle: { state: "active", setDetectionInterval: () => {}, queryState: async () => c.idle.state },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },

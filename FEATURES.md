@@ -20,7 +20,7 @@ iOS is an early version on the `ios-app` branch. It builds in CI, but I only rea
 | Deep Work | Works, with gaps for websites. Can't be bought yet | Missing | Missing |
 | Benjamin Franklin Mode | Works | Missing | Half-built: you can set a commitment, but not answer in the evening |
 | Plan My Tomorrow | Works | Missing | Missing |
-| Research mode (Instagram, YouTube) | Not possible | Missing | Works. The 5-video limit is per tab |
+| No-feed mode (Instagram, YouTube, LinkedIn) | Not possible | Missing | Works. The 5-video limit is per tab. Posting on LinkedIn was only tested on a stand-in page |
 | Analytics | Works for today and the week. No website time | Missing | Missing |
 | Insights | **Half-built:** 5 of 13 kinds never appear, and tapping one does nothing | Missing | Missing |
 | Cloud Sync | Works | Missing | Works |

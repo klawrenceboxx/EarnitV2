@@ -4,7 +4,7 @@ import { normalizeSettings, pausesLeft, pauseEndsAt, prunePauseLog, defaultSetti
 
 test("settings fall back to defaults for unknown values", () => {
   assert.deepEqual(normalizeSettings({ pauseWaitSeconds: 7, pausesPerDay: 99 }), defaultSettings());
-  assert.deepEqual(normalizeSettings({ pauseWaitSeconds: 60, pausesPerDay: null }), { pauseWaitSeconds: 60, pausesPerDay: null, instagramResearch: false, youtubeResearch: false });
+  assert.deepEqual(normalizeSettings({ pauseWaitSeconds: 60, pausesPerDay: null }), { pauseWaitSeconds: 60, pausesPerDay: null, instagramResearch: false, youtubeResearch: false, linkedinResearch: false });
 });
 
 test("pauses left counts down and never goes negative", () => {
