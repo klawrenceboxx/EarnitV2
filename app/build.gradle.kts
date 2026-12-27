@@ -63,6 +63,16 @@ android {
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "true")
             buildConfigField("boolean", "GRANT_BETA_ENTITLEMENT", "true")
+            // installInternal -PreleaseType: as fast as the released app, without the developer tools. It keeps the
+            // app id and key, so it installs over the usual internal build and back without losing data.
+            if (providers.gradleProperty("releaseType").isPresent) {
+                isDebuggable = false
+                isMinifyEnabled = true
+                isShrinkResources = true
+                buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "false")
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
+            }
         }
         release {
             isMinifyEnabled = true

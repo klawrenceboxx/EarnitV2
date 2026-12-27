@@ -293,6 +293,8 @@ Do not reorder or insert fields.
 
 # Internal build (Pro entitlement granted)
 ./gradlew installInternal
+# The same app built like the released one: opens over twice as fast, no developer tools. Installs over it and keeps its data
+./gradlew installInternal -PreleaseType
 
 # Unit tests
 ./gradlew test
