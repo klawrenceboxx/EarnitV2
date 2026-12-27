@@ -22,6 +22,7 @@ object RewardLedger {
     private const val KEY_TRACKED_HANDOFF_SECONDS = "tracked_handoff_seconds"
     private const val KEY_TRACKED_HANDOFF_CREDIT_CURSOR = "tracked_handoff_credit_cursor"
     private const val KEY_REBASELINE_PENDING = "rebaseline_pending"
+    private const val KEY_EARNS_FROM = "earns_from"
     private const val KEY_DEEP_WORK_CREDITED_SECONDS = "deep_work_credited_seconds"
     private const val KEY_DEEP_WORK_PROCESSED_SESSION_IDS = "deep_work_processed_session_ids"
 
@@ -32,6 +33,28 @@ object RewardLedger {
     ) {
         val remainingRewardSeconds: Long = (rewardIssuedSeconds - rewardConsumedSeconds).coerceAtLeast(0L)
         val isUnlocked: Boolean = remainingRewardSeconds > 0L
+    }
+
+    /**
+     * Call when a Rule is made. An Earn Rule isn't paid for time in its earn apps before this, or deleting a Rule and
+     * making it again would hand the whole day back.
+     */
+    @Synchronized
+    fun startEarningFrom(context: Context, ruleId: String, atMillis: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("${ruleId}_$KEY_EARNS_FROM", atMillis)
+            .commit()
+    }
+
+    /** 0 for a Rule from before this was recorded, which keeps its whole day. */
+    private fun earnsFromMillis(context: Context, rule: EarnItRuleStore.Rule): Long {
+        if (rule.type != EarnItRuleStore.RuleType.EarnRewardTime) return 0L
+        val from = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(ruleKey(rule, KEY_EARNS_FROM), 0L)
+        val now = System.currentTimeMillis()
+        if (from <= now) return from
+        // The clock was ahead when the Rule was made. Waiting for it to catch up could stop the Rule earning for days.
+        startEarningFrom(context, rule.id, now)
+        return now
     }
 
     @Synchronized
@@ -191,7 +214,8 @@ object RewardLedger {
     fun activeAppUsageSecondsToday(
         usageStatsManager: UsageStatsManager,
         rule: EarnItRuleStore.Rule,
-        packageName: String
+        packageName: String,
+        earnsFromMillis: Long = 0L
     ): Long {
         val now = System.currentTimeMillis()
         val startOfDay = Calendar.getInstance().apply {
@@ -204,7 +228,7 @@ object RewardLedger {
         val event = UsageEvents.Event()
         var totalMillis = 0L
         val stretches = ForegroundStretches { openedPackage, startedAt, endedAt ->
-            if (openedPackage == packageName) totalMillis += activeOverlapMillis(startedAt, endedAt, rule)
+            if (openedPackage == packageName) totalMillis += activeOverlapMillis(maxOf(startedAt, earnsFromMillis), endedAt, rule)
         }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
@@ -231,7 +255,7 @@ object RewardLedger {
         rule: EarnItRuleStore.Rule,
         packageName: String
     ): Long {
-        return activeAppUsageSecondsToday(usageStatsManager, rule, packageName) +
+        return activeAppUsageSecondsToday(usageStatsManager, rule, packageName, earnsFromMillis(context, rule)) +
             trackedHandoffSeconds(context, rule, packageName)
     }
 
@@ -310,7 +334,7 @@ object RewardLedger {
 
             val prefs = currentPrefs(context, rule)
             val cursorKey = trackedHandoffCursorKey(rule, logicalPackageName)
-            val creditCursor = prefs.getLong(cursorKey, startedAtMillis)
+            val creditCursor = maxOf(prefs.getLong(cursorKey, startedAtMillis), earnsFromMillis(context, rule))
             val decision = trackedHandoffCreditDecision(
                 rule = rule,
                 startedAtMillis = startedAtMillis,

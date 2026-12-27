@@ -27,18 +27,20 @@ const service = (on) => {
 };
 const save = (name, body) => shell(`run-as ${app} sh -c 'mkdir -p shared_prefs; cat > shared_prefs/${name}.xml'`,
   `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>${body}</map>\n`);
-const spent = () => Number(/reward_consumed_seconds" value="(\d+)/.exec(quiet(`run-as ${app} cat shared_prefs/earnit_reward_ledger.xml`))?.[1] ?? 0);
+const ledger = (key) => Number(new RegExp(`${key}" value="(\\d+)`).exec(quiet(`run-as ${app} cat shared_prefs/earnit_reward_ledger.xml`))?.[1] ?? 0);
+const spent = () => ledger("reward_consumed_seconds"), issued = () => ledger("reward_issued_seconds");
 
 /** One Rule in the app's own stored format, plus how many seconds of Reward Time it has left. */
-async function rule({ type, blocked, start = 0, end = 1440, seconds = 0 }) {
+async function rule({ type, blocked, start = 0, end = 1440, seconds = 0, earnApp = maps, madeAt = 0 }) {
   service(false); quiet(`am force-stop ${app}`); home();
   const list = (apps) => apps.map((a) => a.join("\t")).join("\n");
-  const earn = type === "EarnRewardTime" ? [maps] : [];
+  const earn = type === "EarnRewardTime" ? [earnApp] : [];
   const fields = ["check", ...(earn[0] ?? ["", ""]), list(blocked), "2", "1,2,3,4,5,6,7", start, end, "true", type, list(earn), "", `${start}-${end}`, "v1", "1", "None", "false", ""];
   save("earnit_rule", `<string name="rules">${fields.map((f) => encodeURIComponent(f).replace(/%20/g, "+")).join("&#31;")}</string><boolean name="rules_initialized" value="true" />`);
   const signature = [type, earn.map((a) => a[0]), blocked.map((a) => a[0]).sort(), 2, "1,2,3,4,5,6,7", `${start}-${end}`, ""].join("|");
   save("earnit_reward_ledger", `<string name="check_accounting_day">${shell("date +%Y%m%d")}</string><string name="check_rule_signature">${signature}</string>` +
-    `<long name="check_productive_credited_seconds" value="${seconds * 5}" /><long name="check_reward_issued_seconds" value="${seconds}" /><long name="check_reward_consumed_seconds" value="0" />`);
+    `<long name="check_productive_credited_seconds" value="${seconds * 5}" /><long name="check_reward_issued_seconds" value="${seconds}" /><long name="check_reward_consumed_seconds" value="0" />` +
+    (madeAt ? `<long name="check_earns_from" value="${madeAt}" />` : ""));
   service(true); await wait(4);
 }
 
@@ -60,6 +62,12 @@ for (let i = 1; i <= 4; i++) {
 }
 home(); await wait(2); quiet("am start -a android.intent.action.DIAL -d tel:5551234"); await wait(3);
 check("the phone app is never blocked", front().includes("dialer"), front());
+
+home(); open(contacts); await wait(12); home(); await wait(2);
+await rule({ type: "EarnRewardTime", blocked: [clock], earnApp: contacts, madeAt: Number(shell("date +%s%3N")) });
+open(clock); await wait(4); check("a rule isn't paid for time before it was made", blocked() && issued() === 0, `earned ${issued()} s`);
+home(); open(contacts); await wait(22); home(); await wait(2); open(clock); await wait(2);
+check("it is paid for time after", issued() >= 3 && issued() <= 6, `22 s at 10:2 earned ${issued()} s`);
 
 home(); quiet("settings put global auto_time 0");
 const day = 86_400_000, now = Number(shell("date +%s%3N"));

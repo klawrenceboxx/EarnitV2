@@ -241,6 +241,7 @@ object EarnItRuleStore {
             activatedAtMillis = System.currentTimeMillis()
         )
         if (result is RuleActivationResult.Allowed) {
+            if (rules.none { it.id == rule.id }) RewardLedger.startEarningFrom(context, rule.id)
             saveRules(context, result.rules)
         }
         return result
