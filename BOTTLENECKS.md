@@ -57,8 +57,8 @@ Biggest first. Each change was measured alone, against the build just before it.
 
 Yes, on every check here. Run on the final code:
 
-- 15 of 15 blocking checks, on both the debug build and the shrunk release-type build.
-- 589 Android unit tests and 74 extension tests pass.
+- 18 of 18 blocking checks, on both the debug build and the shrunk release-type build.
+- 596 Android unit tests and 81 extension tests pass.
 - Websites, full-screen video, in-app tabs, the notification shade, crashed earn apps and a missed plan with an alarm ringing all behave as they did before the speed work.
 - 6 of 29 emulator tests fail, the same 6 as before any of this work.
 - The words on 29 screens and the analytics events are the same with and without shrinking.
