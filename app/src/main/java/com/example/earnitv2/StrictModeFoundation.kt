@@ -36,6 +36,7 @@ internal object RuleRestrictionPolicy {
         val changes = mutableListOf<RestrictionDimension>()
         compareSets(current.blockedApps.packages(), proposed.blockedApps.packages(), RestrictionReason.RewardAppsAdded, RestrictionReason.RewardAppsRemoved, changes)
         compareSets(current.normalizedBlockedDomains.toSet(), proposed.normalizedBlockedDomains.toSet(), RestrictionReason.WebsitesAdded, RestrictionReason.WebsitesRemoved, changes)
+        compareBlockedAppWebsites(current, proposed, changes)
         compareSets(current.activeDays, proposed.activeDays, RestrictionReason.ScheduleExpanded, RestrictionReason.ScheduleReduced, changes)
         compareSchedule(current, proposed)?.let(changes::add)
         if (current.enabled != proposed.enabled) {
@@ -44,9 +45,19 @@ internal object RuleRestrictionPolicy {
                 if (proposed.enabled) RestrictionClassification.Stricter else RestrictionClassification.LessRestrictive
             )
         }
+        if (current.requiresDailyCommitment != proposed.requiresDailyCommitment) {
+            changes += RestrictionDimension(
+                if (proposed.requiresDailyCommitment) RestrictionReason.RequirementAdded else RestrictionReason.RequirementRemoved,
+                if (proposed.requiresDailyCommitment) RestrictionClassification.Stricter else RestrictionClassification.LessRestrictive
+            )
+        }
+        val counting = countedWebsites(current)
+        val wouldCount = countedWebsites(proposed)
+        compareSets(wouldCount, counting, RestrictionReason.EarnAppsRemoved, RestrictionReason.EarnAppsAdded, changes)
         when (current.type) {
             EarnItRuleStore.RuleType.EarnRewardTime -> {
-                compareSets(current.earnAppPackages, proposed.earnAppPackages, RestrictionReason.EarnAppsAdded, RestrictionReason.EarnAppsRemoved, changes)
+                // The other way round from locked apps: one more way to earn makes the Rule easier.
+                compareSets(proposed.earnAppPackages, current.earnAppPackages, RestrictionReason.EarnAppsRemoved, RestrictionReason.EarnAppsAdded, changes)
                 if (current.rewardSecondsPerProductiveSecond != proposed.rewardSecondsPerProductiveSecond) {
                     val weaker = proposed.rewardSecondsPerProductiveSecond > current.rewardSecondsPerProductiveSecond
                     changes += RestrictionDimension(
@@ -60,6 +71,19 @@ internal object RuleRestrictionPolicy {
         }
         return result(*changes.toTypedArray())
     }
+
+    /** Chrome blocks a known app's website unless the answer was "app only", so that answer loosens a Rule. */
+    private fun compareBlockedAppWebsites(current: EarnItRuleStore.Rule, proposed: EarnItRuleStore.Rule, out: MutableList<RestrictionDimension>) {
+        val kept = current.blockedApps.packages() intersect proposed.blockedApps.packages()
+        fun appOnly(rule: EarnItRuleStore.Rule) = kept.filter { rule.appWebsites[it] == AppWebsites.APP_ONLY }.toSet()
+        compareSets(appOnly(proposed), appOnly(current), RestrictionReason.WebsitesAdded, RestrictionReason.WebsitesRemoved, out)
+    }
+
+    /** Websites whose time counts next to an earn or required app. Counting one more makes the Rule easier. */
+    private fun countedWebsites(rule: EarnItRuleStore.Rule): Set<Pair<String, String>> =
+        (rule.earnAppPackages + rule.requirements.map { it.app.packageName }).mapNotNull { packageName ->
+            rule.appWebsites[packageName]?.takeIf { it != AppWebsites.APP_ONLY }?.let { packageName to it }
+        }.toSet()
 
     private fun compareRequirements(current: EarnItRuleStore.Rule, proposed: EarnItRuleStore.Rule, out: MutableList<RestrictionDimension>) {
         val before = current.requirements.associate { it.app.packageName to it.requiredSeconds }
@@ -137,7 +161,9 @@ internal data class GlobalStrictModeConfiguration(
     val deactivationAvailableAtMillis: Long? = null,
     val configurationVersion: Long = 1,
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    /** When it turns itself off. Null: only by hand. */
+    val endsAtMillis: Long? = null
 ) {
     val configurationComplete: Boolean get() = when (protectionMethod) {
         StrictModeProtectionMethod.Countdown -> (deactivationWaitMillis ?: 0L) > 0L
@@ -306,6 +332,8 @@ internal class GlobalStrictModeStore(
                 ) else config
             } else normalized
             saveConfigurations(migrated.values)
+            val ended = normalized.values.any { it.lifecycle == RuleStrictModeLifecycle.Disabled && decoded[it.ruleId]?.lifecycle != it.lifecycle }
+            if (ended) cancelOutstandingProtectedActions(exceptRequestId = null) // nothing left to unlock
             if (legacyChargerWait) migrateLegacyChargerSessions(
                 migrated[GLOBAL_CONFIGURATION_ID] ?: migrated.values.firstOrNull { it.protectionMethod == StrictModeProtectionMethod.Charger }
             )
@@ -407,8 +435,9 @@ internal class GlobalStrictModeStore(
     fun requestGlobalActivation(
         method: StrictModeProtectionMethod,
         delayMillis: Long,
-        deactivationWaitMillis: Long?
-    ): RuleStrictModeConfiguration = requestActivation(GLOBAL_CONFIGURATION_ID, method, delayMillis, deactivationWaitMillis)
+        deactivationWaitMillis: Long?,
+        activeForMillis: Long? = null
+    ): RuleStrictModeConfiguration = requestActivation(GLOBAL_CONFIGURATION_ID, method, delayMillis, deactivationWaitMillis, activeForMillis)
 
     fun cancelGlobalActivation(): RuleStrictModeConfiguration? = cancelPendingActivation(GLOBAL_CONFIGURATION_ID)
 
@@ -416,7 +445,8 @@ internal class GlobalStrictModeStore(
         ruleId: String,
         method: StrictModeProtectionMethod,
         delayMillis: Long,
-        deactivationWaitMillis: Long? = if (method in setOf(StrictModeProtectionMethod.Countdown, StrictModeProtectionMethod.Pin)) DEFAULT_COUNTDOWN_MILLIS else null
+        deactivationWaitMillis: Long? = if (method in setOf(StrictModeProtectionMethod.Countdown, StrictModeProtectionMethod.Pin)) DEFAULT_COUNTDOWN_MILLIS else null,
+        activeForMillis: Long? = null
     ): RuleStrictModeConfiguration {
         require(delayMillis >= 0L)
         val existing = configuration(ruleId)
@@ -434,7 +464,8 @@ internal class GlobalStrictModeStore(
             deactivationWaitMillis = deactivationWaitMillis,
             configurationVersion = (existing?.configurationVersion ?: 0) + 1,
             createdAtMillis = existing?.createdAtMillis ?: now,
-            updatedAtMillis = now
+            updatedAtMillis = now,
+            endsAtMillis = activeForMillis?.let { safeAdd(activeFrom, it) }
         )
         val normalized = normalize(config)
         putConfiguration(normalized)
@@ -598,11 +629,12 @@ internal class GlobalStrictModeStore(
             val now = nowMillis()
             val deadline = safeAdd(now, wait)
                 ?: return PinVerificationResult.Rejected("The deactivation countdown needs attention.")
-            val completionWindow = safeAdd(deadline, PIN_COUNTDOWN_COMPLETION_GRACE_MILLIS) ?: Long.MAX_VALUE
+            // The PIN was right and the wait is served on its own, so this never expires. It used to lapse
+            // when EarnIt was not opened within a day of the deadline, and the whole wait started again.
             updatePending(requestId) {
                 it.copy(
                     authorizationStatus = StrictModeAuthorizationStatus.Authorized,
-                    expiresAtMillis = maxOf(it.expiresAtMillis, completionWindow)
+                    expiresAtMillis = Long.MAX_VALUE
                 )
             }
             putConfiguration(config.copy(
@@ -679,7 +711,11 @@ internal class GlobalStrictModeStore(
                         deactivationAvailableAtMillis = safeAdd(now, wait) ?: return StrictModeMethodChangeResult.Rejected("Countdown needs attention."),
                         updatedAtMillis = now
                     ))
-                } else chargingState?.let { beginOrRestoreCharger(action.id, it) }
+                } else if (current.protectionMethod == StrictModeProtectionMethod.Charger) {
+                    // Only a Charger-authorized request gets a charger session. Calling this for a
+                    // PIN-authorized request invalidated it immediately (PIN -> Charger did nothing).
+                    chargingState?.let { beginOrRestoreCharger(action.id, it) }
+                }
                 StrictModeMethodChangeResult.AuthorizationRequired(action)
             }
         }
@@ -952,9 +988,14 @@ internal class GlobalStrictModeStore(
     }.also { markChargerSessionTerminal(requestId, ChargerAuthorizationState.Consumed) }
 
     fun disableAfterConfirmation(ruleId: String) {
-        val config = configuration(ruleId) ?: return
-        putConfiguration(config.copy(lifecycle = RuleStrictModeLifecycle.Disabled, activationRequestedAtMillis = null, activeFromMillis = null, deactivationStartedAtMillis = null, deactivationAvailableAtMillis = null, configurationVersion = config.configurationVersion + 1, updatedAtMillis = nowMillis()))
+        putConfiguration(disabled(configuration(ruleId) ?: return))
     }
+
+    private fun disabled(config: RuleStrictModeConfiguration) = config.copy(
+        lifecycle = RuleStrictModeLifecycle.Disabled, activationRequestedAtMillis = null, activeFromMillis = null,
+        deactivationStartedAtMillis = null, deactivationAvailableAtMillis = null, endsAtMillis = null,
+        configurationVersion = config.configurationVersion + 1, updatedAtMillis = nowMillis()
+    )
 
     fun replaceMethodAfterConfirmation(ruleId: String, method: StrictModeProtectionMethod, durationMillis: Long? = null, exceptRequestId: String? = null) {
         val config = configuration(ruleId) ?: return
@@ -978,6 +1019,7 @@ internal class GlobalStrictModeStore(
 
     private fun normalize(config: RuleStrictModeConfiguration): RuleStrictModeConfiguration {
         val now = nowMillis()
+        if (config.lifecycle != RuleStrictModeLifecycle.Disabled && config.endsAtMillis != null && now >= config.endsAtMillis) return disabled(config)
         // Compatibility with the first per-Rule foundation build, which mapped the legacy
         // countdown identifier to ChargerWait before Countdown had its own persisted value.
         if (config.protectionMethod == StrictModeProtectionMethod.Charger && config.configurationVersion == 1L) {
@@ -997,6 +1039,25 @@ internal class GlobalStrictModeStore(
             (config.lifecycle == RuleStrictModeLifecycle.PendingActivation && (config.activationRequestedAtMillis == null || config.activeFromMillis == null)) ||
             (config.activeFromMillis != null && config.activationRequestedAtMillis != null && config.activeFromMillis < config.activationRequestedAtMillis)
         if (structurallyInvalid && config.lifecycle != RuleStrictModeLifecycle.Disabled) return config.copy(lifecycle = RuleStrictModeLifecycle.Invalid, updatedAtMillis = now)
+        // Repair: builds up to fc6b470 read Strict Mode from the sync worker without the PIN store,
+        // which marked a PIN-protected configuration Invalid and saved it, leaving no way to turn
+        // it off. When the PIN exists and the setup is complete, restore it to Active (still
+        // protecting, and the PIN turn-off flow works again).
+        if (config.lifecycle == RuleStrictModeLifecycle.Invalid &&
+            config.protectionMethod == StrictModeProtectionMethod.Pin &&
+            pinStore?.hasPin() == true &&
+            config.activeFromMillis != null && now >= config.activeFromMillis &&
+            authorizationMethods.handlerFor(StrictModeProtectionMethod.Pin)?.isConfigurationComplete(config) == true
+        ) {
+            return normalize(
+                config.copy(
+                    lifecycle = RuleStrictModeLifecycle.Active,
+                    deactivationStartedAtMillis = null,
+                    deactivationAvailableAtMillis = null,
+                    updatedAtMillis = now
+                )
+            )
+        }
         if (config.lifecycle == RuleStrictModeLifecycle.PendingActivation && now >= requireNotNull(config.activeFromMillis)) {
             return normalize(config.copy(lifecycle = RuleStrictModeLifecycle.Active, updatedAtMillis = now))
         }
@@ -1145,7 +1206,6 @@ internal class GlobalStrictModeStore(
         const val REQUEST_EXPIRY_MILLIS = 7L * 24L * 60L * 60_000L
         const val AUTHORIZATION_VALIDITY_MILLIS = 5L * 60_000L
         const val DEFAULT_COUNTDOWN_MILLIS = 10L * 60_000L
-        private const val PIN_COUNTDOWN_COMPLETION_GRACE_MILLIS = 24L * 60L * 60_000L
         private val terminalStatuses = setOf(StrictModeAuthorizationStatus.Consumed, StrictModeAuthorizationStatus.Cancelled, StrictModeAuthorizationStatus.Expired, StrictModeAuthorizationStatus.Invalid)
     }
 }
@@ -1174,7 +1234,7 @@ private object StrictModeFoundationCodec {
     private const val RECORD = "\u001E"
     private const val FIELD = "\u001F"
     fun encodeConfigurations(configs: Collection<RuleStrictModeConfiguration>) = configs.joinToString(RECORD) { c ->
-        fields(c.ruleId, c.lifecycle.name, c.protectionMethod?.name, c.activationRequestedAtMillis, c.activeFromMillis, c.configurationVersion, c.createdAtMillis, c.updatedAtMillis, c.deactivationWaitMillis, c.deactivationStartedAtMillis, c.deactivationAvailableAtMillis)
+        fields(c.ruleId, c.lifecycle.name, c.protectionMethod?.name, c.activationRequestedAtMillis, c.activeFromMillis, c.configurationVersion, c.createdAtMillis, c.updatedAtMillis, c.deactivationWaitMillis, c.deactivationStartedAtMillis, c.deactivationAvailableAtMillis, c.endsAtMillis)
     }
     fun decodeConfigurations(raw: String?): Map<String, RuleStrictModeConfiguration> = raw.orEmpty().split(RECORD).mapNotNull { record ->
         if (record.isBlank()) return@mapNotNull null
@@ -1193,7 +1253,8 @@ private object StrictModeFoundationCodec {
             updatedAtMillis = f.long(7) ?: 0,
             deactivationWaitMillis = f.long(8) ?: if (method == StrictModeProtectionMethod.Countdown) GlobalStrictModeStore.DEFAULT_COUNTDOWN_MILLIS else null,
             deactivationStartedAtMillis = f.long(9),
-            deactivationAvailableAtMillis = f.long(10)
+            deactivationAvailableAtMillis = f.long(10),
+            endsAtMillis = f.long(11)
         )
     }.toMap()
     fun encodePending(actions: List<PendingStrictModeAction>) = actions.joinToString(RECORD) { a ->

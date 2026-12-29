@@ -59,7 +59,8 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun EarnitV2Theme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    // Fixed warm palette so every device matches the EarnIt design.
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

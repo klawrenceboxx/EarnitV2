@@ -74,7 +74,8 @@ class SharedPreferencesEntitlementRepository(
     }
 
     private fun resolveInitialState(): EntitlementState {
-        if (betaEntitlement) {
+        // A state picked in the developer simulator wins, so the internal build can be switched to Free and stay there.
+        if (betaEntitlement && !(allowDebugOverrides && preferences.contains(KEY_STATUS))) {
             return EntitlementState(EntitlementStatus.Active, EntitlementSource.Beta, now())
         }
         if (!allowDebugOverrides || !preferences.contains(KEY_STATUS)) {

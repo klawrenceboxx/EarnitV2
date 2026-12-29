@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +99,7 @@ fun EarnItRuleBuilder(
     onCloseRequirementPicker: () -> Unit,
     onSelectRequirementMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit,
     onSelectRatio: (Int) -> Unit,
@@ -110,7 +116,8 @@ fun EarnItRuleBuilder(
     onEditEndTime: () -> Unit,
     onSaveRule: () -> Unit,
     onCancel: () -> Unit,
-    selectedBlockedDomains: List<String> = emptyList()
+    selectedBlockedDomains: List<String> = emptyList(),
+    selectedAppWebsites: Map<String, String> = emptyMap()
 ) {
     val steps = builderStepsFor(rule.type)
     val currentStep = if (builderStep in steps) builderStep else steps.first()
@@ -134,57 +141,124 @@ fun EarnItRuleBuilder(
         selectedBlockedDomains = selectedBlockedDomains
     )
     BackHandler(onBack = logicalBack)
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        BuilderHeader(
-            title = if (rule.id == "default" || rule.id.startsWith("rule_")) "Create Rule" else "Edit Rule",
-            currentStep = currentStep,
-            steps = steps,
-            ruleType = rule.type,
-            draft = draft,
-            requirements = selectedRequirements,
-            onBack = logicalBack,
-            onStepClick = onBuilderStepChange
-        )
-        if (currentStep != RuleBuilderStep.Review) {
-            RuleSoFar(
-                draft = draft,
-                ruleType = rule.type,
-                requirements = selectedRequirements
-            )
+    val context = LocalContext.current
+    val isCreate = rule.id == "default" || rule.id.startsWith("rule_")
+    var ruleName by remember(rule.id) { mutableStateOf(RuleBuilderDraft.name) }
+    val onRuleNameChange: (String) -> Unit = {
+        ruleName = it.take(EarnItRuleStore.MAX_RULE_NAME_LENGTH)
+        RuleBuilderDraft.name = ruleName
+    }
+    val isNewRule = remember(rule.id) { EarnItRuleStore.findRule(context, rule.id) == null }
+    val linkedDeepWorkRuleId = remember(rule.id) { DeepWorkStore.linkedRuleId(context) }
+    val linkedElsewhereName = remember(rule.id, linkedDeepWorkRuleId) {
+        linkedDeepWorkRuleId?.takeIf { it != rule.id }?.let { id ->
+            EarnItRuleStore.findRule(context, id)?.productiveName?.ifBlank { null } ?: "another rule"
         }
+    }
+    // On by default for a new rule, unless Deep Work already earns through another rule.
+    var deepWorkCounts by remember(rule.id) { mutableStateOf(linkedDeepWorkRuleId == null || linkedDeepWorkRuleId == rule.id) }
+    val showDeepWorkToggle = rule.type == EarnItRuleStore.RuleType.EarnRewardTime && isNewRule
+    val saveWithDeepWork = {
+        if (showDeepWorkToggle) {
+            if (deepWorkCounts) DeepWorkStore.linkRule(context, rule.id)
+            else if (DeepWorkStore.linkedRuleId(context) == rule.id) DeepWorkStore.linkRule(context, null)
+        }
+        onSaveRule()
+    }
+    val stepIndex = steps.indexOf(currentStep)
+    val stepOffset = if (isCreate) 2 else 1
+    val stepCount = steps.size + stepOffset - 1
+    val headerTitle = when {
+        currentStep == RuleBuilderStep.Schedule -> "When should it apply?"
+        currentStep == steps.first() -> if (isCreate) "Set up your rule" else "Edit your rule"
+        else -> null
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        RuleFlowHeader(
+            stepNumber = stepIndex + stepOffset,
+            stepCount = stepCount,
+            ruleType = rule.type,
+            title = headerTitle ?: "",
+            onBack = logicalBack
+        )
 
         when (currentStep) {
             RuleBuilderStep.Earn -> if (rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
-                RequirementsStep(
-                    apps = apps,
-                    requirements = selectedRequirements,
-                    selectedPackage = selectedRequirementPackage,
-                    selectedMinutes = selectedRequirementMinutes,
-                    editingIndex = editingRequirementIndex,
-                    onOpenPicker = onOpenRequirementPicker,
-                    onClosePicker = onCloseRequirementPicker,
-                    onSelectMinutes = onSelectRequirementMinutes,
-                    onSaveRequirement = onSaveRequirement,
-                    onEditRequirement = onEditRequirement,
-                    onDeleteRequirement = onDeleteRequirement
-                )
+                BuilderSections {
+                    RuleNameSection(number = 1, value = ruleName, onValueChange = onRuleNameChange, placeholder = "e.g. Study before scrolling")
+                    BuilderSection(number = 2, title = "Finish these first") {
+                        RequirementsStep(
+                            apps = apps,
+                            requirements = selectedRequirements,
+                            appWebsites = selectedAppWebsites,
+                            selectedPackage = selectedRequirementPackage,
+                            selectedMinutes = selectedRequirementMinutes,
+                            editingIndex = editingRequirementIndex,
+                            onOpenPicker = onOpenRequirementPicker,
+                            onClosePicker = onCloseRequirementPicker,
+                            onSelectMinutes = onSelectRequirementMinutes,
+                            onSaveRequirement = onSaveRequirement,
+                            onAddTodos = onAddTodos,
+                            onEditRequirement = onEditRequirement,
+                            onDeleteRequirement = onDeleteRequirement
+                        )
+                    }
+                    BuilderSection(number = 3, title = "Then these apps unlock") {
+                        PickedAppsField(
+                            apps = draft.selectedRewardApps,
+                            domains = selectedBlockedDomains,
+                            emptyLabel = "Choose apps to lock",
+                            dashedWhenEmpty = true,
+                            onClick = onOpenBlockedPicker
+                        )
+                    }
+                }
             } else {
-                EarnStep(
-                rule = rule,
-                apps = apps,
-                selectedProductivePackages = selectedProductivePackages,
-                onOpenProductivePicker = onOpenProductivePicker
+                EarnRewardSetupStep(
+                    ruleName = ruleName,
+                    onRuleNameChange = onRuleNameChange,
+                    earnApps = draft.selectedEarnApps,
+                    earnWebsites = draft.selectedEarnApps
+                        .mapNotNull { app -> selectedAppWebsites[app.packageName]?.takeIf { it.isNotEmpty() } }
+                        .distinct(),
+                    rewardApps = draft.selectedRewardApps,
+                    rewardDomains = selectedBlockedDomains,
+                    selectedRatio = selectedRatio,
+                    deepWorkCounts = deepWorkCounts,
+                    deepWorkNote = if (!deepWorkCounts && linkedElsewhereName != null) {
+                        "Deep Work earns through $linkedElsewhereName now. Turn on to move it here."
+                    } else null,
+                    showDeepWorkToggle = showDeepWorkToggle,
+                    onOpenEarnPicker = onOpenProductivePicker,
+                    onOpenLockPicker = onOpenBlockedPicker,
+                    onSelectRatio = onSelectRatio,
+                    onDeepWorkChange = { deepWorkCounts = it }
                 )
             }
-            RuleBuilderStep.Reward -> RewardStep(
-                rule = rule,
-                apps = apps,
-                selectedBlockedPackages = selectedBlockedPackages,
-                selectedBlockedDomains = selectedBlockedDomains,
-                onOpenBlockedPicker = onOpenBlockedPicker,
-                ruleType = rule.type
-            )
+            RuleBuilderStep.Reward -> if (rule.type == EarnItRuleStore.RuleType.ScheduledBlock) {
+                BuilderSections {
+                    RuleNameSection(number = 1, value = ruleName, onValueChange = onRuleNameChange, placeholder = "e.g. No phone after 10 PM")
+                    BuilderSection(number = 2, title = "Block these apps and websites") {
+                        PickedAppsField(
+                            apps = draft.selectedRewardApps,
+                            domains = selectedBlockedDomains,
+                            emptyLabel = "Choose what to block",
+                            dashedWhenEmpty = true,
+                            onClick = onOpenBlockedPicker
+                        )
+                    }
+                }
+            } else {
+                RewardStep(
+                    rule = rule,
+                    apps = apps,
+                    selectedBlockedPackages = selectedBlockedPackages,
+                    selectedBlockedDomains = selectedBlockedDomains,
+                    onOpenBlockedPicker = onOpenBlockedPicker,
+                    ruleType = rule.type
+                )
+            }
             RuleBuilderStep.Exchange -> ExchangeStep(
                 rule = rule,
                 selectedRatio = selectedRatio,
@@ -223,10 +297,11 @@ fun EarnItRuleBuilder(
             ruleType = rule.type,
             canContinue = canContinue(rule.type, currentStep, draft, selectedRequirements),
             canSave = canSaveRule(rule.type, draft, selectedRequirements),
+            saveHint = saveHint(rule.type, draft, selectedRequirements),
             onContinue = {
                 currentStep.next(steps)?.let(onBuilderStepChange)
             },
-            onSaveRule = onSaveRule)
+            onSaveRule = saveWithDeepWork)
     }
 }
 
@@ -298,73 +373,163 @@ internal fun RewardTargetPickerSurface(
     modifier: Modifier = Modifier
 ) {
     var tab by remember { mutableStateOf(RewardTargetTab.Apps) }
+    val tabs: @Composable () -> Unit = {
+        SegmentedChoice(
+            options = RewardTargetTab.entries.toList(),
+            selected = tab,
+            label = { if (it == RewardTargetTab.Apps) "Apps" else "Websites" },
+            onSelect = { tab = it }
+        )
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val neverBlocked = remember { PlanLockAllowedApps.neverBlocked(context) }
+    val lockableApps = remember(apps, neverBlocked) { apps.filter { it.packageName !in neverBlocked } }
+    val total = selectedPackages.size + selectedDomains.size
+    val lockLabel = if (total == 0) "Choose something to lock" else "Lock ${appsAndWebsitesCountLabel(selectedPackages.size, selectedDomains.size)}"
     if (tab == RewardTargetTab.Apps) {
-        Column(modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ tab = RewardTargetTab.Apps }, Modifier.weight(1f)) { Text("Apps") }
-                OutlinedButton({ tab = RewardTargetTab.Websites }, Modifier.weight(1f)) { Text("Websites") }
-            }
-            BuilderAppPickerSurface(
-                title = title.replace("Apps", "Apps & Websites"), supportingText = supportingText,
-                searchLabel = searchLabel, apps = apps, selectedPackages = selectedPackages,
-                searchQuery = searchQuery, loading = loading, onSearchQueryChange = onSearchQueryChange,
-                onToggleApp = onToggleApp, onSave = onSave, onBack = onBack,
-                multiSelect = multiSelect, saveLabel = saveLabel, modifier = Modifier.weight(1f)
-            )
-        }
+        BuilderAppPickerSurface(
+            title = "Choose what to lock", supportingText = null,
+            searchLabel = "Search apps", apps = lockableApps, selectedPackages = selectedPackages,
+            searchQuery = searchQuery, loading = loading, onSearchQueryChange = onSearchQueryChange,
+            onToggleApp = onToggleApp, onSave = onSave, onBack = onBack,
+            multiSelect = multiSelect, skippedBySelectAll = PlanLockAllowedApps.ALWAYS,
+            saveLabel = lockLabel, saveEnabled = total > 0,
+            headerExtra = tabs, modifier = modifier
+        )
     } else {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val chromeInstalled = remember(context) {
-            EarnItRuleStore.appInstalled(context, ChromeBrowserAdapter.CHROME_PACKAGE)
+        WebsitePickerTab(
+            selectedDomains = selectedDomains,
+            onDomainsChange = onDomainsChange,
+            accessibilityEnabled = accessibilityEnabled,
+            tabs = tabs,
+            saveLabel = lockLabel,
+            saveEnabled = total > 0,
+            onSave = onSave,
+            onBack = onBack,
+            modifier = modifier
+        )
+    }
+}
+
+/** The adult-sites category shows only when the search is about it, so it never looks like a default pick. */
+internal fun adultSuggestionMatches(query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.length < 3) return false
+    val words = listOf("adult", "porn", "nsfw", "xxx", "sex", "nude", "hentai", "onlyfans")
+    if (words.any { q.startsWith(it) || (q.length >= 4 && it.startsWith(q)) }) return true
+    return AdultSites.matches(q)
+}
+
+@Composable
+private fun WebsitePickerTab(
+    selectedDomains: List<String>,
+    onDomainsChange: (List<String>) -> Unit,
+    accessibilityEnabled: Boolean,
+    tabs: @Composable () -> Unit,
+    saveLabel: String,
+    saveEnabled: Boolean,
+    onSave: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val chromeInstalled = remember(context) { EarnItRuleStore.appInstalled(context, ChromeBrowserAdapter.CHROME_PACKAGE) }
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    BackHandler(onBack = onBack)
+    val adult = WebsiteCategory.Adult
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp)) {
+        FlowTopBar(leftLabel = "Back", onLeft = onBack)
+        Text("Choose what to lock", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.size(14.dp))
+        tabs()
+        Spacer(Modifier.size(14.dp))
+        PickerSearchField(value = input, onValueChange = { input = it; error = null }, label = "Type a website, like youtube.com")
+        if (error != null) {
+            Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
-        var input by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-        BackHandler(onBack = onBack)
-        Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ tab = RewardTargetTab.Apps }, Modifier.weight(1f)) { Text("Apps") }
-                Button({ tab = RewardTargetTab.Websites }, Modifier.weight(1f)) { Text("Websites") }
-            }
-            Text("Add websites", style = MaterialTheme.typography.headlineMedium)
-            Text("Protected websites share this Rule's Reward Time and schedule. Chrome is supported first.")
-            if (!accessibilityEnabled) {
-                Text(
-                    "Accessibility access is off, so websites are not currently protected. You can still configure them.",
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            if (!chromeInstalled) {
-                Text(
-                    "Google Chrome is not installed. These websites will become protected when Chrome is installed.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            TextField(
-                value = input, onValueChange = { input = it; error = null },
-                label = { Text("Enter a website such as youtube.com") },
-                isError = error != null,
-                supportingText = if (error != null) ({ Text(error.orEmpty()) }) else null,
-                modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-            Button(onClick = {
-                val result = addDomainToSelection(selectedDomains, input)
-                error = result.error
-                if (result.error == null) { onDomainsChange(result.domains); input = "" }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Add") }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(selectedDomains, key = { it }) { domain ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("🌐  $domain", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            TextButton({ onDomainsChange(selectedDomains - domain) }) { Text("Remove") }
-                        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val normalized = DomainNormalizer.normalize(input)
+            if (input.isNotBlank() && adult.token !in selectedDomains && adultSuggestionMatches(input)) {
+                item(key = "adult_suggestion") {
+                    WebsiteRow(title = adult.label, subtitle = adult.description, actionLabel = "Add") {
+                        onDomainsChange((selectedDomains + adult.token).distinct()); input = ""
                     }
                 }
             }
-            Text("${appsAndWebsitesCountLabel(selectedPackages.size, selectedDomains.size)} selected")
-            Button(onSave, Modifier.fillMaxWidth(), enabled = selectedPackages.isNotEmpty() || selectedDomains.isNotEmpty()) { Text(saveLabel) }
+            if (normalized != null && normalized !in selectedDomains) {
+                item(key = "add_$normalized") {
+                    WebsiteRow(title = normalized, subtitle = "Lock this site", actionLabel = "Add") {
+                        val result = addDomainToSelection(selectedDomains, input)
+                        error = result.error
+                        if (result.error == null) { onDomainsChange(result.domains); input = "" }
+                    }
+                }
+            }
+            if (selectedDomains.isNotEmpty()) item(key = "locked_label") {
+                SectionLabel("Locked websites", modifier = Modifier.padding(top = 8.dp))
+            }
+            items(selectedDomains, key = { it }) { domain ->
+                WebsiteRow(title = websiteLabel(domain), subtitle = null, actionLabel = "Remove") { onDomainsChange(selectedDomains - domain) }
+            }
+            if (selectedDomains.isEmpty() && input.isBlank()) item(key = "hint") {
+                Text(
+                    "Search for a site to lock it. Websites share this rule's schedule and Reward Time. Chrome is supported first.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!accessibilityEnabled) item(key = "a11y") {
+                Text("Accessibility access is off, so websites are not protected yet. You can still set them up.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!chromeInstalled) item(key = "chrome") {
+                Text("Google Chrome is not installed. These websites will be protected once it is.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
         }
+        PrimaryPillButton(text = saveLabel, onClick = onSave, enabled = saveEnabled)
+        Spacer(Modifier.size(12.dp))
     }
+}
+
+@Composable
+private fun WebsiteRow(title: String, subtitle: String?, actionLabel: String, onAction: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        DrawableTile(R.drawable.ic_earnit_globe, MaterialTheme.colorScheme.primary, size = 36)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+        TextButton(onClick = onAction) { Text(actionLabel) }
+    }
+}
+
+@Composable
+private fun PickerSearchField(value: String, onValueChange: (String) -> Unit, label: String) {
+    androidx.compose.material3.OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(label) },
+        leadingIcon = {
+            androidx.compose.material3.Icon(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_search),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -566,6 +731,7 @@ private fun CountChip(count: Int) {
 private fun RequirementsStep(
     apps: List<EarnItRuleStore.LaunchableApp>,
     requirements: List<EarnItRuleStore.RuleRequirement>,
+    appWebsites: Map<String, String>,
     selectedPackage: String?,
     selectedMinutes: Int,
     editingIndex: Int?,
@@ -573,6 +739,7 @@ private fun RequirementsStep(
     onClosePicker: () -> Unit,
     onSelectMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit
 ) {
@@ -581,10 +748,7 @@ private fun RequirementsStep(
     val selectedName = selectedPackage?.let { namesByPackage[it] }
     val editorOpen = selectedPackage != null || editingIndex != null
 
-    EditorSection(
-        title = "What must you complete?",
-        helperText = "Add one or more requirements. All requirements must be completed."
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (requirements.isEmpty() && !editorOpen) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -607,12 +771,18 @@ private fun RequirementsStep(
                 requirements.forEachIndexed { index, requirement ->
                     RequirementCard(
                         requirement = requirement,
+                        website = appWebsites[requirement.app.packageName].orEmpty(),
                         onEdit = { onEditRequirement(index) },
                         onDelete = { onDeleteRequirement(index) }
                     )
                 }
                 OutlinedButton(onClick = onOpenPicker, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "Add requirement")
+                }
+                if (requirements.includesAppTime() && requirements.none { it.isTodos }) {
+                    TextButton(onClick = onAddTodos, modifier = Modifier.fillMaxWidth()) {
+                        Text(text = "Also check off my to-dos")
+                    }
                 }
             }
         }
@@ -724,45 +894,32 @@ private fun RequirementDurationSelector(
     selectedMinutes: Int,
     onSelectMinutes: (Int) -> Unit
 ) {
-    val presets = listOf(5, 10, 20, 30)
-    val customSelected = selectedMinutes !in presets
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val presets = listOf(5, 10)
+    var custom by remember { mutableStateOf(selectedMinutes !in presets) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            presets.take(2).forEach { minutes ->
-                RequirementDurationChip(
-                    label = "$minutes min",
-                    selected = selectedMinutes == minutes,
-                    onClick = { onSelectMinutes(minutes) },
+            presets.forEach { minutes ->
+                PresetChip(
+                    text = "$minutes min",
+                    selected = !custom && selectedMinutes == minutes,
+                    onClick = { custom = false; onSelectMinutes(minutes) },
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            presets.drop(2).forEach { minutes ->
-                RequirementDurationChip(
-                    label = "$minutes min",
-                    selected = selectedMinutes == minutes,
-                    onClick = { onSelectMinutes(minutes) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        RequirementDurationChip(
-            label = "Custom",
-            selected = customSelected,
-            onClick = { if (!customSelected) onSelectMinutes(45) },
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (customSelected) {
-            TextField(
-                value = selectedMinutes.coerceAtLeast(1).toString(),
-                onValueChange = { rawValue ->
-                    rawValue.filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }?.let(onSelectMinutes)
+            PresetChip(
+                text = "Custom",
+                selected = custom,
+                onClick = {
+                    if (!custom) {
+                        custom = true
+                        if (selectedMinutes in presets) onSelectMinutes(15)
+                    }
                 },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(text = "Custom minutes") },
-                singleLine = true
+                modifier = Modifier.weight(1f)
             )
+        }
+        if (custom) {
+            MinuteStepper(minutes = (selectedMinutes / 5 * 5).coerceIn(5, 240), onChange = onSelectMinutes)
         }
     }
 }
@@ -792,6 +949,7 @@ private fun RequirementDurationChip(
 @Composable
 private fun RequirementCard(
     requirement: EarnItRuleStore.RuleRequirement,
+    website: String,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -806,10 +964,13 @@ private fun RequirementCard(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(text = requirement.app.name, style = MaterialTheme.typography.titleSmall)
-            Text(text = "${requirement.requiredSeconds / 60L} min required", style = MaterialTheme.typography.bodyMedium)
+            Text(text = requirementDurationLabel(requirement), style = MaterialTheme.typography.bodyMedium)
+            if (website.isNotEmpty()) IncludedWebsiteText(website)
         }
-        TextButton(onClick = onEdit) {
-            Text(text = "Edit")
+        if (!requirement.isTodos) {
+            TextButton(onClick = onEdit) {
+                Text(text = "Edit")
+            }
         }
         TextButton(onClick = onDelete) {
             Text(text = "Remove")
@@ -819,23 +980,19 @@ private fun RequirementCard(
 
 private fun builderStepsFor(ruleType: EarnItRuleStore.RuleType): List<RuleBuilderStep> {
     return when (ruleType) {
+        // Earn Reward Time puts earn apps, ratio and locked apps on one screen, then the schedule.
         EarnItRuleStore.RuleType.EarnRewardTime -> listOf(
             RuleBuilderStep.Earn,
-            RuleBuilderStep.Reward,
-            RuleBuilderStep.Exchange,
-            RuleBuilderStep.Schedule,
-            RuleBuilderStep.Review
+            RuleBuilderStep.Schedule
         )
+        // Complete to Unlock puts the name, requirements and locked apps on one sectioned screen.
         EarnItRuleStore.RuleType.CompleteToUnlock -> listOf(
             RuleBuilderStep.Earn,
-            RuleBuilderStep.Reward,
-            RuleBuilderStep.Schedule,
-            RuleBuilderStep.Review
+            RuleBuilderStep.Schedule
         )
         EarnItRuleStore.RuleType.ScheduledBlock -> listOf(
             RuleBuilderStep.Reward,
-            RuleBuilderStep.Schedule,
-            RuleBuilderStep.Review
+            RuleBuilderStep.Schedule
         )
     }
 }
@@ -936,6 +1093,28 @@ internal fun compactRuleSoFarLines(
     }
 }
 @Composable
+private fun IncludedWebsiteText(website: String) {
+    Text(
+        text = "Also counts $website",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** Asked when an app with a known website is added to, or taken off, a Rule. */
+@Composable
+internal fun WebsitePromptDialog(prompt: WebsitePrompt, onAnswer: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onAnswer(false) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(prompt.title) },
+        text = { Text(prompt.message) },
+        confirmButton = { Button(onClick = { onAnswer(true) }) { Text(prompt.confirmLabel) } },
+        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text(prompt.dismissLabel) } }
+    )
+}
+
+@Composable
 private fun EarnStep(
     rule: EarnItRuleStore.Rule,
     apps: List<EarnItRuleStore.LaunchableApp>,
@@ -1000,84 +1179,79 @@ internal fun BuilderAppPickerSurface(
     onBack: () -> Unit = onSave,
     multiSelect: Boolean = true,
     disabledPackages: Set<String> = emptySet(),
+    /** Apps the "select all" boxes leave alone; they can still be picked one by one. */
+    skippedBySelectAll: Set<String> = emptySet(),
     saveLabel: String = "Save",
     saveEnabled: Boolean = true,
+    headerExtra: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedCategory by remember(title) { mutableStateOf(AppPickerCategory.All) }
-    val visibleApps = remember(apps, selectedCategory, searchQuery) {
-        filterLaunchableApps(apps, selectedCategory, searchQuery)
+    val visibleApps = remember(apps, searchQuery) {
+        filterLaunchableApps(apps, AppPickerCategory.All, searchQuery)
     }
+    val groups = remember(apps) { groupAppsByCategory(apps) }
+    // Every section starts collapsed so the category list fits on one screen, like the iOS picker.
+    var expanded by remember(title) { mutableStateOf(setOf<AppPickerCategory?>()) }
     BackHandler(onBack = onBack)
 
     Column(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text(text = "Back") }
-            Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        }
-        if (supportingText != null) {
-            Text(
-                text = supportingText,
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            BuilderAppSearchField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                label = searchLabel
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AppPickerCategory.entries.forEach { category ->
-                    CategoryChip(
-                        label = category.label,
-                        selected = category == selectedCategory,
-                        onClick = { selectedCategory = category }
-                    )
-                }
+            FlowTopBar(leftLabel = "Back", onLeft = onBack)
+            Text(text = title, style = MaterialTheme.typography.headlineMedium)
+            if (supportingText != null) {
+                Text(text = supportingText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(
-                text = if (multiSelect) {
-                    selectedAppCountLabel(selectedPackages.size)
-                } else {
-                    selectedPackages.singleOrNull()?.let { selectedPackage ->
-                        apps.firstOrNull { it.packageName == selectedPackage }?.name
-                    } ?: "Select one app"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            headerExtra?.invoke()
+            PickerSearchField(value = searchQuery, onValueChange = onSearchQueryChange, label = searchLabel)
+            val chosen = apps.filter { it.packageName in selectedPackages }
+            if (chosen.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    chosen.forEach { app ->
+                        Row(
+                            Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                                .clickable(enabled = multiSelect) { onToggleApp(app.packageName) }
+                                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 22.dp)
+                            Text(app.name + if (multiSelect) "  \u00D7" else "", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = if (multiSelect) "Nothing selected yet" else "Pick one app",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             when {
                 loading && apps.isEmpty() -> item {
                     Text(text = "Loading apps...", style = MaterialTheme.typography.bodyMedium)
                 }
-                visibleApps.isEmpty() -> item {
+                searchQuery.isNotBlank() && visibleApps.isEmpty() -> item {
                     Text(
-                        text = appPickerEmptyText(selectedCategory, searchQuery),
+                        text = appPickerEmptyText(AppPickerCategory.All, searchQuery),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                else -> items(visibleApps, key = { it.packageName }) { app ->
+                searchQuery.isNotBlank() -> items(visibleApps, key = { it.packageName }) { app ->
                     BuilderAppRow(
                         app = app,
                         selected = app.packageName in selectedPackages,
@@ -1086,20 +1260,45 @@ internal fun BuilderAppPickerSurface(
                         onClickApp = onToggleApp
                     )
                 }
+                else -> groups.forEach { group ->
+                    val isOpen = group.category in expanded
+                    val selectable = group.apps.filter { it.packageName !in disabledPackages && it.packageName !in skippedBySelectAll }
+                    val selectedInGroup = group.apps.count { it.packageName in selectedPackages }
+                    item(key = "header_${group.label}") {
+                        PickerCategoryHeader(
+                            label = group.label,
+                            appCount = group.apps.size,
+                            selectedCount = selectedInGroup,
+                            expanded = isOpen,
+                            allSelected = multiSelect && selectable.isNotEmpty() && selectable.all { it.packageName in selectedPackages },
+                            showSelectAll = multiSelect,
+                            onToggleExpanded = {
+                                expanded = if (isOpen) expanded - group.category else expanded + group.category
+                            },
+                            onToggleAll = {
+                                val allOn = selectable.all { it.packageName in selectedPackages }
+                                selectable
+                                    .filter { (it.packageName in selectedPackages) == allOn }
+                                    .forEach { onToggleApp(it.packageName) }
+                            }
+                        )
+                    }
+                    if (isOpen) {
+                        items(group.apps, key = { "${group.label}_${it.packageName}" }) { app ->
+                            BuilderAppRow(
+                                app = app,
+                                selected = app.packageName in selectedPackages,
+                                multiSelect = multiSelect,
+                                enabled = app.packageName !in disabledPackages,
+                                onClickApp = onToggleApp
+                            )
+                        }
+                    }
+                }
             }
         }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            tonalElevation = 3.dp,
-            shadowElevation = 6.dp
-        ) {
-            Button(
-                onClick = onSave,
-                enabled = saveEnabled,
-                modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 56.dp)
-            ) {
-                Text(text = saveLabel)
-            }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            PrimaryPillButton(text = saveLabel, onClick = onSave, enabled = saveEnabled)
         }
     }
 }
@@ -1366,6 +1565,48 @@ private fun BuilderAppList(
 }
 
 @Composable
+private fun PickerCategoryHeader(
+    label: String,
+    appCount: Int,
+    selectedCount: Int,
+    expanded: Boolean,
+    allSelected: Boolean,
+    showSelectAll: Boolean,
+    onToggleExpanded: () -> Unit,
+    onToggleAll: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .clickable(onClick = onToggleExpanded)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            .heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (expanded) "\u25BE" else "\u25B8",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.size(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = if (selectedCount > 0) "$selectedCount of $appCount selected" else "$appCount ${if (appCount == 1) "app" else "apps"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (showSelectAll) {
+            Checkbox(checked = allSelected, onCheckedChange = { onToggleAll() })
+        }
+    }
+}
+
+@Composable
 private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
@@ -1389,47 +1630,33 @@ private fun BuilderAppRow(
     enabled: Boolean = true,
     onClickApp: (String) -> Unit
 ) {
-    OutlinedButton(
-        onClick = { onClickApp(app.packageName) },
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(enabled = enabled) { onClickApp(app.packageName) }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 32.dp)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = app.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!enabled) {
-                    Text(
-                        text = "Already added",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        EarnItAppIcon(packageName = app.packageName, appName = app.name, size = 36.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = app.name,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!enabled) {
+                Text(text = "Already added", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (multiSelect) {
-                Checkbox(
-                    checked = selected,
-                    enabled = enabled,
-                    onCheckedChange = { onClickApp(app.packageName) }
-                )
-            } else {
-                RadioButton(
-                    selected = selected,
-                    enabled = enabled,
-                    onClick = { onClickApp(app.packageName) }
-                )
-            }
+        }
+        if (multiSelect) {
+            Checkbox(checked = selected, enabled = enabled, onCheckedChange = { onClickApp(app.packageName) })
+        } else {
+            RadioButton(selected = selected, enabled = enabled, onClick = { onClickApp(app.packageName) })
         }
     }
 }
@@ -1539,10 +1766,7 @@ private fun ScheduleStep(
         mutableStateOf(dayPreset(selectedActiveDays) == ScheduleDayPreset.Custom)
     }
 
-    EditorSection(
-        title = "When should this Rule apply?",
-        helperText = scheduleHelperText(ruleType)
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScheduleDayPresets(
             selectedActiveDays = selectedActiveDays,
             customDaysOpen = customDaysOpen,
@@ -1588,16 +1812,16 @@ private fun CompactDayButtons(selectedActiveDays: Set<Int>, onToggleActiveDay: (
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(21.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { onToggleActiveDay(day) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = compactDayLabel(day),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -1630,8 +1854,9 @@ private fun ScheduleDayPresets(
     onShowCustomDays: () -> Unit
 ) {
     val selectedPreset = dayPreset(selectedActiveDays)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "Active days", style = MaterialTheme.typography.titleSmall)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("Which days")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SchedulePresetButton(
             label = "Every day",
             selected = selectedPreset == ScheduleDayPreset.EveryDay && !customDaysOpen,
@@ -1647,6 +1872,7 @@ private fun ScheduleDayPresets(
             selected = customDaysOpen || selectedPreset == ScheduleDayPreset.Custom,
             onClick = onShowCustomDays
         )
+        }
     }
 }
 
@@ -1675,18 +1901,20 @@ private fun ScheduleTimePresets(
         editingIndex = editingWindowIndex,
         candidate = EarnItRuleStore.TimeWindow(editorStartMinute, editorEndMinute)
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "During", style = MaterialTheme.typography.titleSmall)
-        SchedulePresetButton(
-            label = "All day",
-            selected = allDay,
-            onClick = onSelectAllDay
-        )
-        SchedulePresetButton(
-            label = "Set hours",
-            selected = !allDay,
-            onClick = onSetHours
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("During what hours", modifier = Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SchedulePresetButton(
+                label = "All day",
+                selected = allDay,
+                onClick = onSelectAllDay
+            )
+            SchedulePresetButton(
+                label = "Set hours",
+                selected = !allDay,
+                onClick = onSetHours
+            )
+        }
         if (!allDay) {
             TimeWindowList(
                 windows = normalizedWindows,
@@ -1846,21 +2074,7 @@ private fun SchedulePresetButton(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(text = label)
-        }
-    }
+    PresetChip(text = label, selected = selected, onClick = onClick)
 }
 private fun dayPreset(activeDays: Set<Int>): ScheduleDayPreset {
     return when (activeDays) {
@@ -2016,7 +2230,7 @@ private fun ReviewRequirementsSection(requirements: List<EarnItRuleStore.RuleReq
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(text = requirement.app.name, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${requirement.requiredSeconds / 60L} min",
+                            text = if (requirement.isTodos) "All checked off" else "${requirement.requiredSeconds / 60L} min",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2091,30 +2305,39 @@ private fun BuilderActions(
     ruleType: EarnItRuleStore.RuleType,
     canContinue: Boolean,
     canSave: Boolean,
+    saveHint: String?,
     onContinue: () -> Unit,
     onSaveRule: () -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (currentStep == RuleBuilderStep.Review) {
-            Button(
-                onClick = onSaveRule,
-                enabled = canSave,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = "Save Rule")
-            }
+    val nextStep = currentStep.next(steps)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        if (nextStep == null) {
+            PrimaryPillButton(text = "Save rule", onClick = onSaveRule, enabled = canSave)
+            if (!canSave && saveHint != null) FooterNote(saveHint)
         } else {
-            val nextStep = currentStep.next(steps)
-            Button(
+            PrimaryPillButton(
+                text = if (nextStep == RuleBuilderStep.Review) reviewActionLabel(ruleType) else "Continue",
                 onClick = onContinue,
-                enabled = canContinue,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = if (nextStep == RuleBuilderStep.Review) reviewActionLabel(ruleType) else "Continue")
-            }
+                enabled = canContinue
+            )
+            if (!canContinue && saveHint != null) FooterNote(saveHint)
         }
     }
 }
+
+private fun saveHint(
+    ruleType: EarnItRuleStore.RuleType,
+    draft: RuleDraftUiState,
+    requirements: List<EarnItRuleStore.RuleRequirement>
+): String? = when {
+    ruleType == EarnItRuleStore.RuleType.EarnRewardTime && draft.selectedEarnApps.isEmpty() -> "Choose at least one app that earns to continue"
+    ruleType == EarnItRuleStore.RuleType.CompleteToUnlock && requirements.isEmpty() -> "Add at least one requirement to continue"
+    ruleType == EarnItRuleStore.RuleType.CompleteToUnlock && !requirements.includesAppTime() -> "To-dos need an app alongside them. Add one to continue"
+    !draft.hasProtectedTargets() -> "Choose at least one app to lock to save"
+    draft.activeDays.isEmpty() -> "Pick at least one day"
+    else -> null
+}
+
 private fun stepIsComplete(
     ruleType: EarnItRuleStore.RuleType,
     step: RuleBuilderStep,
@@ -2124,7 +2347,7 @@ private fun stepIsComplete(
     return when (step) {
         RuleBuilderStep.Earn -> when (ruleType) {
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Reward -> draft.hasProtectedTargets()
@@ -2144,7 +2367,7 @@ private fun stepIsEnabled(
         RuleBuilderStep.Earn -> true
         RuleBuilderStep.Reward -> when (ruleType) {
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Exchange -> draft.selectedEarnApps.isNotEmpty() && draft.hasProtectedTargets()
@@ -2152,7 +2375,7 @@ private fun stepIsEnabled(
             EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty() &&
                 draft.hasProtectedTargets() &&
                 draft.exchangeSelection > 0
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty() && draft.hasProtectedTargets()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime() && draft.hasProtectedTargets()
             EarnItRuleStore.RuleType.ScheduledBlock -> draft.hasProtectedTargets()
         }
         RuleBuilderStep.Review -> canSaveRule(ruleType, draft, requirements)
@@ -2166,8 +2389,8 @@ private fun canContinue(
 ): Boolean {
     return when (step) {
         RuleBuilderStep.Earn -> when (ruleType) {
-            EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty()
-            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty()
+            EarnItRuleStore.RuleType.EarnRewardTime -> draft.selectedEarnApps.isNotEmpty() && draft.hasProtectedTargets()
+            EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime() && draft.hasProtectedTargets()
             EarnItRuleStore.RuleType.ScheduledBlock -> true
         }
         RuleBuilderStep.Reward -> draft.hasProtectedTargets()
@@ -2185,7 +2408,7 @@ private fun canSaveRule(
     val validSchedule = draft.activeDays.isNotEmpty() && draft.startMinute in 0..1_439 && draft.endMinute in 1..1_440
     return when (ruleType) {
         EarnItRuleStore.RuleType.EarnRewardTime -> draft.canSave
-        EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.isNotEmpty() && draft.hasProtectedTargets() && validSchedule
+        EarnItRuleStore.RuleType.CompleteToUnlock -> requirements.includesAppTime() && draft.hasProtectedTargets() && validSchedule
         EarnItRuleStore.RuleType.ScheduledBlock -> draft.hasProtectedTargets() && validSchedule
     }
 }

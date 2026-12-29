@@ -130,6 +130,24 @@ object AnalyticsPeriods {
         return AnalyticsPeriod(start, start + (current.endMillis - current.startMillis), listOf(previousDate))
     }
 
+    /** The Monday to Sunday week holding [date]. The current week runs to now; future days stay empty. */
+    fun week(date: LocalDate, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): AnalyticsPeriod {
+        val monday = weekStart(date)
+        val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+        val nextMonday = monday.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+        return AnalyticsPeriod(start, minOf(nowMillis, nextMonday), (0L..6L).map(monday::plusDays))
+    }
+
+    /** The week before, cut to the same elapsed time so a half-finished week compares fairly. */
+    fun previousWeek(date: LocalDate, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): AnalyticsPeriod {
+        val current = week(date, nowMillis, zone)
+        val monday = weekStart(date).minusDays(7)
+        val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+        return AnalyticsPeriod(start, start + (current.endMillis - current.startMillis), (0L..6L).map(monday::plusDays))
+    }
+
+    fun weekStart(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value - 1).toLong())
+
     private fun period(first: LocalDate, last: LocalDate, zone: ZoneId, nowMillis: Long) = AnalyticsPeriod(
         startMillis = first.atStartOfDay(zone).toInstant().toEpochMilli(),
         endMillis = nowMillis,
@@ -259,5 +277,5 @@ fun analyticsDuration(seconds: Long): String {
     val minutes = (seconds.coerceAtLeast(0) / 60)
     return when { minutes < 1 -> "<1m"; minutes < 60 -> "${minutes}m"; minutes % 60 == 0L -> "${minutes / 60}h"; else -> "${minutes / 60}h ${minutes % 60}m" }
 }
-fun formatHour(hour: Int): String = when (val h = ((hour % 24) + 24) % 24) { 0 -> "12 AM"; in 1..11 -> "$h AM"; 12 -> "12 PM"; else -> "${h - 12} PM" }
+fun formatHour(hour: Int): String = ClockTime.hourLabel(hour)
 fun projectedYearlyHours(weeklyImprovementSeconds: Long): Long? = weeklyImprovementSeconds.takeIf { it >= AnalyticsThresholds.MIN_PROJECTION_SECONDS }?.let { (it * 52.0 / 3_600.0).roundToLong() }

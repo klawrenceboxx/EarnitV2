@@ -25,3 +25,9 @@ val CoralDark = Color(0xFF8E403B)
 val CoralLightContainer = Color(0xFFFFDAD6)
 val SuccessDark = Color(0xFF25663B)
 val SuccessLightContainer = Color(0xFFD4F5DD)
+
+// Redesign accents
+val StrictLavender = Color(0xFFC9A3F2)
+val StrictLavenderContainer = Color(0xFF2E2440)
+val InfoBlue = Color(0xFF7FB2F0)
+val AmberAccent = Color(0xFFE9B35A)

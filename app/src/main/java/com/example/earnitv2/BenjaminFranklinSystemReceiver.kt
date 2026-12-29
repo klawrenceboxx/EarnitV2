@@ -8,7 +8,10 @@ import android.content.Intent
 class BenjaminFranklinSystemReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action in SUPPORTED_ACTIONS) {
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED) DeepWorkStore.onReboot(context)
+            DeepWorkEndScheduler.finishOrReschedule(context)
             BenjaminFranklinNotificationScheduler.rescheduleAll(context)
+            PlanWidget.refresh(context)
         }
     }
 

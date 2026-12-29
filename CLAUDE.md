@@ -38,8 +38,9 @@ Before planning or implementing substantial work, read:
 | `debug` | — | on | off |
 | `internal` | `.internal` | on | **on** (grants Pro) |
 | `release` | — | off | off |
+| `benchmark` | `.benchmark` | off | off |
 
-> Note: `isMinifyEnabled = false` in release — ProGuard not active despite config being present.
+> Note: `release` and `benchmark` remove unused code (R8), without renaming or rewriting the rest. Before a release, run `scripts/blocking-checks.mjs` on the benchmark build: a wrong keep rule can crash the app at launch. `benchmark` is `release` with dummy keys, for `scripts/speed-checks.mjs`.
 
 ---
 
@@ -173,12 +174,60 @@ All paths relative to `app/src/main/java/com/kaleel/earnitv2/` unless noted.
 | `SubscriptionConfig.kt` | Plan config + pricing (`$6.99/mo`, `$39.99/yr` placeholders). No Google Play Billing wired yet | `SubscriptionConfig`, `SubscriptionPlan` |
 | `AppPackages.kt` | Package name constants (Duolingo, Instagram, Lichess) | `AppPackages` |
 
+**Cloud Sync** (opt-in; contract in `docs/CLOUD_SYNC.md`)
+
+| File | Role | Key classes/functions |
+|---|---|---|
+| `CloudSyncCore.kt` | Pure sync logic, zero Android imports: JSON, Rule payload codec, journal, last-writer-wins planner, shared ledger sums | `SyncJson`, `RuleSyncCodec`, `SyncPlanner`, `SyncRecord`, `LedgerCounters`, `LedgerSync` |
+| `CloudSyncEngine.kt` | One sync pass + session/journal persistence | `CloudSyncEngine`, `CloudSyncStore`, `CloudSyncBackend` |
+| `CloudSyncBackend.kt` | Supabase Auth (email code) + `sync_records` and `reward_ledger` over plain HTTP | `SupabaseCloudSyncBackend` |
+| `CloudSyncWorker.kt` | WorkManager scheduling and app entry points | `CloudSync`, `CloudSyncWorker` |
+| `CloudSyncScreen.kt` | Settings → Cloud Sync sign-in and status UI | `CloudSyncScreen` |
+
+**Plan My Tomorrow** (opt-in, off by default)
+
+| File | Role | Key classes/functions |
+|---|---|---|
+| `PlanTomorrow.kt` | Pure rules (deadline, which day is due, required half hours, reminders) and the store | `PlanTomorrow`, `PlanTomorrowStore`, `PlanTomorrowSettings`, `PlanMissedAction` |
+| `PlanLockAllowedApps.kt` | Apps that "Block everything" never covers (phone, messages, clock, maps, home, settings, keyboards) | `PlanLockAllowedApps` |
+| `PlanTomorrowActivity.kt` | Full lock screen, planner and saved screen | `PlanTomorrowActivity` |
+| `PlanTomorrowScreens.kt` | Planner, lock and settings composables | `PlannerScreen`, `PlanLockScreen`, `PlanTomorrowSettingsScreen` |
+| `PlanReview.kt` | Pure comparison of a plan with the day, and which half hours an app took over (10+ minutes in an app a Rule blocks) | `PlanReview`, `PlanReviews` |
+| `PlanDayActivity.kt`, `PlanDayScreen.kt` | The plan beside what happened, today and 6 days back | `PlanDayActivity`, `PlanDayScreen` |
+| `PlanWidget.kt` | Home screen widget (alarm request code 103); `PlanWidget.refresh()` after anything that changes a plan | `PlanWidget`, `PlanWidgetState`, `PlanWidgetRows` |
+| `PlanTomorrowReminder.kt` | Heads-up, deadline and nudge alarm (request code 102, notification 4202) | `PlanTomorrowReminder`, `PlanTomorrowReceiver` |
+
+The service blocks by the window really in front (`planLockRunnable`), not by event package. An overdue plan never asks for
+more half hours than its day has left, settings can't change while it locks, and a settings change after a deadline only
+counts from the next one (`armedAtMillis`). Today can be planned too while it has half hours left and nothing is overdue
+(`canPlanToday`): it has no minimum and never counts as tomorrow's plan. Half hours that are over can't be filled (`openSlots`). Plans stay on the device.
+This is the only place to plan a day: the time blocks in Benjamin Franklin Mode can no longer be created. `moveTimeBlocksIn` carries
+existing ones over once; the commitment history still shows old ones, and `PlannedBlockFocusCoordinator` only ends one already running.
+
+**To-dos** (an optional requirement on Complete to Unlock rules)
+
+| File | Role | Key classes/functions |
+|---|---|---|
+| `DailyTodos.kt` | The requirement (`TodoRequirement`, id `todo:daily`), pure list rules (up to 3 a day, unfinished carry over) and the store | `TodoRequirement`, `DailyTodos`, `DailyTodoStore` |
+| `DailyTodosCard.kt` | The checklist on the lock screen and in the rule | `DailyTodosCard` |
+
+To-dos are stored as an ordinary `RuleRequirement` whose id is not a package, so filter `isTodos` anywhere requirements
+are treated as apps. Progress is read live from `DailyTodoStore`: 0, or `requiredSeconds` once today's list is finished,
+and it stays finished for the day. A rule always needs real app time next to them (`includesAppTime()`). Progress syncs
+through the shared ledger; the texts stay on the device.
+
+**Times of day**
+
+Write every time of day through `ClockTime` (`ClockTime.kt`): `label(minuteOfDay)`, `label(epochMillis)`, `hourLabel(hour)`. It follows
+Settings → Display → "24-hour time" (off by default, so 9:30 PM). Time pickers take `ClockTime.uses24Hour`. Never format a time by hand.
+
 **Browser blocking**
 
 | File | Role |
 |---|---|
 | `BrowserPage.kt` | Accessibility-based URL/hostname extraction from Chrome address bar |
 | `BlockedDomain.kt` | Domain matching + normalization logic |
+| `AppWebsites.kt` | App → website catalog, the "include the website too?" prompt, and timing of included websites in Chrome |
 | `TrackedAppHandoff.kt` | Special-case logic for apps like Gemini launching through Google app |
 
 **Theme**
@@ -215,18 +264,23 @@ enum class RuleType { EarnRewardTime, CompleteToUnlock, ScheduledBlock }
 | `earnit_reward_ledger` | Per-rule earn/consume balances |
 | `deep_work` | Deep Work session state |
 | `benjamin_franklin_mode` | Daily commitment records keyed by `LocalDate` |
-| `earnit_pause` | Active rule pauses with expiry |
+| `earnit_rule_pauses` | Active rule pauses with expiry |
 | `earnit_debug_entitlement` | Simulated entitlement state (debug/internal only) |
 | `earnit_analytics_events` | Blocked attempt counts keyed by `blocked\|date\|ruleId` |
 | `earnit_analytics_insights` | Insight display history (type, relatedId, timesShown, lastShownEpochDay) |
 | `earnit_setup` | Onboarding: `onboarding_seen`, `onboarding_step`, `onboarding_replay_active` |
 | `feedback_identity` | `installation_id` UUID (shared by PostHog and feedback diagnostics) |
 | `feedback_crash_marker` | Pending crash diagnostics from previous session (consumed once on next launch) |
+| `plan_tomorrow` | Plan My Tomorrow settings, saved plans (`plan_<date>`), drafts (`draft_<date>`), what the person marked as happened (`happened_<date>`), activity list, Rules opted out |
+| `earnit_display` | `uses_24_hour` (Settings → Display) |
+| `daily_todos` | Today's to-dos and whether they were finished |
+| `earnit_cloud_sync` | Cloud Sync session tokens, per-Rule sync journal, device id. Excluded from Android backup |
+| `earnit_remote_ledger` | Other devices' earned/spent seconds and requirement progress for today (`RemoteLedgerStore`), added into `RewardLedger.snapshot`/`completionProgress` |
 
 ### Rule serialization
 
 Rules are serialized as URL-encoded fields joined by `\u001F`, records by `\u001E`.
-Field order is **positional** — adding new fields must append to end (field 16 = `requiresDailyCommitment`).
+Field order is **positional** — adding new fields must append to end (field 16 = `requiresDailyCommitment`, field 17 = `name`, field 18 = `appWebsites`, written only when not empty).
 Do not reorder or insert fields.
 
 ---
@@ -239,6 +293,8 @@ Do not reorder or insert fields.
 
 # Internal build (Pro entitlement granted)
 ./gradlew installInternal
+# The same app built like the released one: opens over twice as fast, no developer tools. Installs over it and keeps its data
+./gradlew installInternal -PreleaseType
 
 # Unit tests
 ./gradlew test
@@ -287,6 +343,7 @@ If Supabase keys are missing, feedback upload is a no-op. If PostHog keys are mi
 - Serialization: `requiresDailyCommitment` field (field 16) persists correctly, only valid on `CompleteToUnlock` rules
 - Toggle UI: `EarnItRuleDetail.kt` has a `Switch` for `requiresDailyCommitment` on `CompleteToUnlock` rules
 - End-of-day review: `CommitmentReviewDialog` in `BenjaminFranklinScreen.kt` — calls `reviewToday()`. Surfaced via "Review today's commitment" button in `CompleteToUnlockDetailCard`
+- Evening check-in (on by default, 20:00, adjustable in the Benjamin Franklin screen): a goal set after that time is asked about once its estimated minutes pass. Once due, `checkInDue()` feeds `eveningCheckInDue` into `RuleRuntimeState`, and Rules with `requiresDailyCommitment` deny with `EveningCheckInDue` until it is answered. Yes and no both unlock. Also asked by notification (`EveningCheckInActivity`)
 - History/streak screen: `BenjaminFranklinHistoryScreen` in `BenjaminFranklinScreen.kt` — shows streak count + last 60 days
 - Notifications: morning commitment prompt + evening review reminder via `BenjaminFranklinNotificationScheduler` + `BenjaminFranklinReceiver`
 
@@ -299,7 +356,6 @@ If Supabase keys are missing, feedback upload is a no-op. If PostHog keys are mi
 - **`DeepWork.kt` is heavily minified** — single-line functions, no whitespace. Do not edit without reformatting first; the logic is complex (DND integration, session credit, monotonic clock fallback).
 - **`MainActivity.kt` is very large** (~1500+ lines) — likely needs splitting. Approach large edits carefully; read in sections.
 - **`FeatureAccessPolicy.current(context)`** creates a new `SharedPreferencesEntitlementRepository` on every call (not cached). Works correctly but slightly wasteful.
-- **`isMinifyEnabled = false`** in release build — dead code not removed. Intentional or oversight, unclear.
 - **Browser blocking** requires exact placeholder visibility detection via accessibility tree inspection — fragile if Chrome updates its UI. `MAX_WEBSITE_REDIRECT_ATTEMPTS = 10` with 200ms retries is the current mitigation.
 - **Gemini/Google app tracking** (`TrackedAppMatchPolicy`) has special-case logic for Gemini launching through the Google app — evidence-based heuristic, not guaranteed.
 - **No real Play Billing** — `PurchaseProvider` is backed by `LocalPurchaseProvider` (mock). `SubscriptionConfig` has placeholder prices. Pro flow UI exists but no payment integration yet.

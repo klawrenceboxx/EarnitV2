@@ -73,6 +73,23 @@ class RuleAccessEvaluatorTest {
     }
 
     @Test
+    fun completeToUnlock_eveningCheckInBlocksOnlyRulesThatNeedACommitment() {
+        val state = RuleAccessEvaluator.RuleRuntimeState(
+            requirementProgressSeconds = mapOf("duo" to 10 * 60L, "kindle" to 30 * 60L),
+            hasDailyCommitment = true,
+            eveningCheckInDue = true
+        )
+        val withCommitment = completeRule().copy(requiresDailyCommitment = true)
+
+        assertEquals(
+            RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+            RuleAccessEvaluator.evaluateRule(withCommitment, 1, 10 * 60, state)?.reason
+        )
+        assertNull(RuleAccessEvaluator.evaluateRule(withCommitment, 1, 10 * 60, state.copy(eveningCheckInDue = false)))
+        assertNull(RuleAccessEvaluator.evaluateRule(completeRule(), 1, 10 * 60, state))
+    }
+
+    @Test
     fun completeToUnlock_dailyCommitmentDoesNotChangeRulesWithoutTheSetting() {
         val denial = RuleAccessEvaluator.evaluateRule(
             rule = completeRule(),
@@ -205,24 +222,6 @@ class RuleAccessEvaluatorTest {
         assertNull(denial)
     }
 
-    @Test
-    fun enabledEarnRewardConflict_secondRuleIsDisabledByNormalization() {
-        val normalized = listOf(earnRule(id = "one"), earnRule(id = "two")).normalizeForTest()
-
-        assertTrue(normalized.first { it.id == "one" }.enabled)
-        assertFalse(normalized.first { it.id == "two" }.enabled)
-    }
-
-    private fun List<EarnItRuleStore.Rule>.normalizeForTest(): List<EarnItRuleStore.Rule> {
-        val claimed = mutableSetOf<String>()
-        return map { rule ->
-            if (!rule.enabled || rule.type != EarnItRuleStore.RuleType.EarnRewardTime) return@map rule
-            val conflict = rule.blockedApps.any { it.packageName in claimed }
-            rule.blockedApps.forEach { claimed += it.packageName }
-            if (conflict) rule.copy(enabled = false) else rule
-        }
-    }
-
     private fun app(packageName: String, name: String = packageName): EarnItRuleStore.RuleApp {
         return EarnItRuleStore.RuleApp(packageName, name)
     }
@@ -247,6 +246,31 @@ class RuleAccessEvaluatorTest {
             type = EarnItRuleStore.RuleType.EarnRewardTime,
             productiveApps = productiveApps
         )
+    }
+
+    @Test
+    fun missedPlanLocksAFinishedRuleUntilItIsMade() {
+        val rule = completeRule()
+        val done = mapOf("duo" to 600L, "kindle" to 1_800L)
+        fun reason(missing: Boolean, checkIn: Boolean = false, target: EarnItRuleStore.Rule = rule) =
+            RuleAccessEvaluator.evaluateRule(
+                target, day = 1, minuteOfDay = 600,
+                state = RuleAccessEvaluator.RuleRuntimeState(
+                    requirementProgressSeconds = done,
+                    hasDailyCommitment = true,
+                    eveningCheckInDue = checkIn,
+                    planTomorrowMissing = missing
+                )
+            )?.reason
+
+        assertEquals(RuleAccessEvaluator.DenialReason.PlanTomorrowMissing, reason(missing = true))
+        assertNull(reason(missing = false))
+        // The evening goes check-in first, then the plan.
+        assertEquals(
+            RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+            reason(missing = true, checkIn = true, target = rule.copy(requiresDailyCommitment = true))
+        )
+        assertNull(reason(missing = true, target = rule.copy(enabled = false)))
     }
 
     private fun completeRule(

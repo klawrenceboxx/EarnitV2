@@ -18,12 +18,12 @@ class AnalyticsRepository(private val context: Context) {
         val current = if (range == AnalyticsRange.Today) {
             AnalyticsPeriods.selectedDay(selectedDate, nowMillis, zone)
         } else {
-            AnalyticsPeriods.current(range, nowMillis, zone)
+            AnalyticsPeriods.week(selectedDate, nowMillis, zone)
         }
         val previous = if (range == AnalyticsRange.Today) {
             AnalyticsPeriods.previousDay(selectedDate, nowMillis, zone)
         } else {
-            AnalyticsPeriods.previous(range, nowMillis, zone)
+            AnalyticsPeriods.previousWeek(selectedDate, nowMillis, zone)
         }
         val manager = context.getSystemService(UsageStatsManager::class.java)
         val allSlices = queryForegroundSlices(manager, previous.startMillis, current.endMillis)
@@ -63,8 +63,14 @@ class AnalyticsRepository(private val context: Context) {
     private fun classificationSnapshot(rules: List<EarnItRuleStore.Rule>): Map<String, AnalyticsClassification> {
         val reward = rules.flatMap { it.blockedApps }.map { it.packageName }.toSet()
         val earn = rules.flatMap { it.earnApps }.map { it.packageName }.toSet() +
-            rules.flatMap { it.requirements }.map { it.app.packageName }
+            rules.flatMap { it.requirements }.filterNot { it.isTodos }.map { it.app.packageName }
         return (reward.associateWith { AnalyticsClassification.Reward } + earn.associateWith { AnalyticsClassification.Earn })
+    }
+
+    /** Foreground stretches between two moments, or none without Usage Access. */
+    internal fun foregroundSlices(start: Long, end: Long): List<UsageSlice> {
+        val manager = context.getSystemService(UsageStatsManager::class.java) ?: return emptyList()
+        return runCatching { queryForegroundSlices(manager, start, end) }.getOrDefault(emptyList())
     }
 
     private fun appName(packageName: String): String = runCatching {
@@ -75,20 +81,15 @@ class AnalyticsRepository(private val context: Context) {
     private fun queryForegroundSlices(manager: UsageStatsManager, start: Long, end: Long): List<UsageSlice> {
         val events = manager.queryEvents(start, end)
         val event = UsageEvents.Event()
-        val active = mutableMapOf<String, Long>()
         val slices = mutableListOf<UsageSlice>()
+        val stretches = ForegroundStretches { packageName, began, ended ->
+            if (!isNoise(packageName)) slices += UsageSlice(packageName, maxOf(start, began), minOf(end, ended))
+        }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val packageName = event.packageName ?: continue
-            if (isNoise(packageName)) continue
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED, UsageEvents.Event.MOVE_TO_FOREGROUND -> active[packageName] = maxOf(start, event.timeStamp)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.MOVE_TO_BACKGROUND -> active.remove(packageName)?.let { began ->
-                    if (event.timeStamp > began) slices += UsageSlice(packageName, began, minOf(end, event.timeStamp))
-                }
-            }
+            stretches.add(event.eventType, event.packageName ?: continue, event.className, event.timeStamp)
         }
-        active.forEach { (packageName, began) -> if (end > began) slices += UsageSlice(packageName, began, end) }
+        stretches.finish(end)
         return slices
     }
 

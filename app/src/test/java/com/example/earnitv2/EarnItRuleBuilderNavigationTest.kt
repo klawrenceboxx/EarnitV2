@@ -66,7 +66,7 @@ class EarnItRuleBuilderNavigationTest {
     @Test
     fun logicalPreviousStep_returnsPreviousRuleSpecificStage() {
         assertEquals(
-            RuleBuilderStep.Exchange,
+            RuleBuilderStep.Earn,
             logicalPreviousStep(EarnItRuleStore.RuleType.EarnRewardTime, RuleBuilderStep.Schedule)
         )
         assertEquals(
@@ -144,7 +144,7 @@ class EarnItRuleBuilderNavigationTest {
     @Test
     fun builderBackAction_laterStageMovesToPreviousLogicalStage() {
         assertEquals(
-            RuleBuilderBackAction.PreviousStep(RuleBuilderStep.Exchange),
+            RuleBuilderBackAction.PreviousStep(RuleBuilderStep.Earn),
             ruleBuilderBackAction(EarnItRuleStore.RuleType.EarnRewardTime, RuleBuilderStep.Schedule)
         )
         assertEquals(

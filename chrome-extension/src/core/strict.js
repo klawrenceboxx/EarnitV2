@@ -63,8 +63,41 @@ export function isProtecting(state) {
 }
 
 /** A rule is locked while Strict Mode protects and the rule is on and not already paused. */
-export function isRuleProtected(state, rule, pauses = {}) {
-  return isProtecting(state) && Boolean(rule?.enabled) && !(rule.id in pauses);
+export function isRuleProtected(state, rule, pauses = {}, remote = null) {
+  return (isProtecting(state) || isRemoteProtecting(remote)) && Boolean(rule?.enabled) && !(rule.id in pauses);
+}
+
+// ---------- Strict Mode from the phone (synced, read-only here) ----------
+// Each phone publishes { v: 1, protecting } as a `strict` record (docs/CLOUD_SYNC.md). While any
+// of them protects, Chrome protects too. Chrome can't switch it off: that happens on the phone.
+
+// A phone re-sends its row at least once a day. One that was wiped, replaced or reinstalled never says
+// "off", so a row nobody has refreshed for three days stops counting.
+export const REMOTE_STALE_MS = 3 * 24 * 60 * 60_000;
+
+/** When the server last heard from that phone. The phone's own clock is only the fallback. */
+const lastHeard = (row) => Date.parse(row.server_updated_at) || Number(row.updated_at_ms) || 0;
+
+/** Sums the synced `strict` rows: { protecting, since, platforms }. */
+export function remoteFromRows(rows, now = Date.now()) {
+  const on = (rows || []).filter(
+    (r) => r && !r.deleted && r.payload && r.payload.v === 1 && r.payload.protecting === true &&
+      now - lastHeard(r) < REMOTE_STALE_MS
+  );
+  return {
+    protecting: on.length > 0,
+    since: on.length ? Math.min(...on.map((r) => Number(r.updated_at_ms) || 0)) : null,
+    platforms: [...new Set(on.map((r) => r.platform))].sort(),
+  };
+}
+
+export function isRemoteProtecting(remote) {
+  return Boolean(remote?.protecting);
+}
+
+/** Strict Mode is protecting here, started in Chrome or on the phone. */
+export function isProtectingAnywhere(state, remote) {
+  return isProtecting(state) || isRemoteProtecting(remote);
 }
 
 /** Apply time-based transitions (grace ends, timer expires, countdown finishes). */
@@ -132,7 +165,7 @@ export function confirmDeactivation(state) {
   return state.lifecycle === StrictLifecycle.DeactivationReady ? inactive(state.config) : state;
 }
 
-/** Browser pages that could switch Orloj off; redirected while Strict Mode protects. */
+/** Browser pages that could switch EarnIt off; redirected while Strict Mode protects. */
 export function isGuardedBrowserPage(url) {
   if (typeof url !== "string") return false;
   return /^(chrome|edge|brave|opera|vivaldi):\/\/extensions/i.test(url);

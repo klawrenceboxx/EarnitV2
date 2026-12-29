@@ -4,6 +4,8 @@ object RuleAccessEvaluator {
     enum class DenialReason {
         ScheduledBlockActive,
         DailyCommitmentMissing,
+        EveningCheckInDue,
+        PlanTomorrowMissing,
         CompleteToUnlockIncomplete,
         OutOfRewardTime
     }
@@ -11,7 +13,9 @@ object RuleAccessEvaluator {
     data class RuleRuntimeState(
         val remainingRewardSeconds: Long = 0L,
         val requirementProgressSeconds: Map<String, Long> = emptyMap(),
-        val hasDailyCommitment: Boolean = false
+        val hasDailyCommitment: Boolean = false,
+        val eveningCheckInDue: Boolean = false,
+        val planTomorrowMissing: Boolean = false
     )
 
     data class RuleDenial(
@@ -35,7 +39,8 @@ object RuleAccessEvaluator {
         runtimeState: (EarnItRuleStore.Rule) -> RuleRuntimeState
     ): Result {
         return evaluateMatching(rules.filter { rule ->
-            rule.enabled && rule.blockedAppForPackage(blockedPackage) != null
+            rule.enabled && blockedPackage !in PlanLockAllowedApps.NEVER_BLOCKED &&
+                rule.blockedAppForPackage(blockedPackage) != null
         }, day, minuteOfDay, runtimeState)
     }
 
@@ -88,6 +93,10 @@ object RuleAccessEvaluator {
             EarnItRuleStore.RuleType.CompleteToUnlock -> {
                 if (active && rule.requiresDailyCommitment && !state.hasDailyCommitment) {
                     RuleDenial(rule, DenialReason.DailyCommitmentMissing)
+                } else if (active && rule.requiresDailyCommitment && state.eveningCheckInDue) {
+                    RuleDenial(rule, DenialReason.EveningCheckInDue)
+                } else if (active && state.planTomorrowMissing) {
+                    RuleDenial(rule, DenialReason.PlanTomorrowMissing)
                 } else if (active && !requirementsComplete(rule, state.requirementProgressSeconds)) {
                     RuleDenial(rule, DenialReason.CompleteToUnlockIncomplete)
                 } else {
@@ -117,8 +126,10 @@ object RuleAccessEvaluator {
         return when (reason) {
             DenialReason.ScheduledBlockActive -> 0
             DenialReason.DailyCommitmentMissing -> 1
-            DenialReason.CompleteToUnlockIncomplete -> 2
-            DenialReason.OutOfRewardTime -> 3
+            DenialReason.EveningCheckInDue -> 2
+            DenialReason.PlanTomorrowMissing -> 3
+            DenialReason.CompleteToUnlockIncomplete -> 4
+            DenialReason.OutOfRewardTime -> 5
         }
     }
 }

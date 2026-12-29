@@ -82,7 +82,7 @@ class WebsiteRuleIntegrationTest {
         var page: BrowserPage? = BrowserPage(ChromeBrowserAdapter.CHROME_PACKAGE, "youtube.com")
         val fake = object : BrowserAdapter {
             override fun supports(packageName: String) = packageName == ChromeBrowserAdapter.CHROME_PACKAGE
-            override fun currentPage(root: android.view.accessibility.AccessibilityNodeInfo?) = page
+            override fun read(root: android.view.accessibility.AccessibilityNodeInfo?) = BrowserReading(page)
             override fun redirectCurrentPageToPlaceholder(root: android.view.accessibility.AccessibilityNodeInfo?) = false
             override fun isPlaceholderVisible(root: android.view.accessibility.AccessibilityNodeInfo?) = false
         }

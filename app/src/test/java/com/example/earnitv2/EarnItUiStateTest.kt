@@ -420,7 +420,7 @@ class EarnItUiStateTest {
     }
 
     @Test
-    fun temporaryHomeManagementUsesCompactEarnAppNamesForBothEarnRuleTypes() {
+    fun compactAppNamesShowTwoAndCountTheRest() {
         val earnRule = sampleRule().copy(
             productiveApps = listOf(
                 EarnItRuleStore.RuleApp("duo", "Duolingo"),
@@ -436,8 +436,8 @@ class EarnItUiStateTest {
             )
         )
 
-        assertEquals("Duolingo, AnkiDroid +1 more", temporaryRuleTitle(earnRule))
-        assertEquals("Duolingo, AnkiDroid +1 more", temporaryRuleTitle(completeRule))
+        assertEquals("Duolingo, AnkiDroid +1 more", EarnItUiFormatters.compactAppNames(earnRule.earnApps.map { it.name }))
+        assertEquals("Duolingo, AnkiDroid +1 more", EarnItUiFormatters.compactAppNames(completeRule.requirements.map { it.app.name }))
     }
 
     @Test

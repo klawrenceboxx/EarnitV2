@@ -32,8 +32,8 @@ android {
         applicationId = "com.kaleel.earnitv2"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FEEDBACK_SUPABASE_URL", "\"${buildConfigValue("FEEDBACK_SUPABASE_URL")}\"")
@@ -63,9 +63,20 @@ android {
             matchingFallbacks += listOf("debug")
             buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "true")
             buildConfigField("boolean", "GRANT_BETA_ENTITLEMENT", "true")
+            // installInternal -PreleaseType: as fast as the released app, without the developer tools. It keeps the
+            // app id and key, so it installs over the usual internal build and back without losing data.
+            if (providers.gradleProperty("releaseType").isPresent) {
+                isDebuggable = false
+                isMinifyEnabled = true
+                isShrinkResources = true
+                buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "false")
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
+            }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("boolean", "ENABLE_ENTITLEMENT_SIMULATOR", "false")
             buildConfigField("boolean", "GRANT_BETA_ENTITLEMENT", "false")
@@ -73,6 +84,17 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // The release build with its own app id, a debug key and no live services, for measuring speed.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> { mappingFileUploadEnabled = false }
+            for (key in listOf("FEEDBACK_SUPABASE_URL", "FEEDBACK_SUPABASE_ANON_KEY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST")) {
+                buildConfigField("String", key, if (key == "POSTHOG_HOST") "\"https://benchmark.invalid\"" else "\"benchmark\"")
+            }
         }
     }
     compileOptions {
@@ -85,11 +107,18 @@ android {
     }
 }
 
+// The internal build on the test phone reads as v2.1 so it can't be mistaken for the Play build.
+androidComponents {
+    onVariants(selector().withBuildType("internal")) { variant ->
+        variant.outputs.forEach { it.versionName.set("2.1-internal") }
+    }
+}
+
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.17.0"))
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-crashlytics")
-    implementation("com.posthog:posthog-android:3.+")
+    implementation("com.posthog:posthog-android:3.77.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

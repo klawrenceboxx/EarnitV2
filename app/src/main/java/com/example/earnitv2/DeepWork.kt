@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,6 +134,12 @@ object DeepWorkStore {
     fun linkedRuleId(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LINKED, null)
 
+    /** The rule Deep Work earns for: the one linked in its settings, else the first Earn Reward Time rule. */
+    fun earningRule(context: Context): EarnItRuleStore.Rule? {
+        val rules = EarnItRuleStore.getRules(context)
+        return deepWorkEarningRule(rules, linkedRuleId(context))
+    }
+
     fun standaloneBlockedPackages(context: Context): Set<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet("standalone_blocked", emptySet())
@@ -159,7 +167,7 @@ object DeepWorkStore {
         phase = DeepWorkPhase.Preparing,
         goalSeconds = goal,
         preparationEndsElapsedRealtime = SystemClock.elapsedRealtime() + 3_000,
-        linkedRuleId = linkedRuleId(context),
+        linkedRuleId = earningRule(context)?.id,
         sessionId = java.util.UUID.randomUUID().toString(),
         plannedBlockId = plannedBlockId
     ).also { save(context, it) }
@@ -172,14 +180,38 @@ object DeepWorkStore {
             null
         }
         if (previousFilter != null) {
-            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            // Not FILTER_NONE: that also mutes alarms and every call. This follows the user's own exceptions.
+            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         }
         return session.copy(
             phase = DeepWorkPhase.Active,
             startedElapsedRealtime = SystemClock.elapsedRealtime(),
             startedWallClock = System.currentTimeMillis(),
             previousInterruptionFilter = previousFilter
-        ).also { save(context, it) }
+        ).also {
+            save(context, it)
+            DeepWorkEndScheduler.schedule(context, it)
+        }
+    }
+
+    /** Ends a session whose goal passed while EarnIt was closed. True when there was one to end. */
+    @Synchronized
+    fun finishIfGoalReached(context: Context): Boolean {
+        val session = load(context)
+        if (session.phase != DeepWorkPhase.GoalComplete) return false
+        val elapsed = eligibleDeepWorkSeconds(
+            session, session.elapsedSeconds(SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        )
+        PlannedBlockFocusCoordinator.finishDeepWorkSession(context, session, elapsed)
+        return true
+    }
+
+    /** Call once after a restart, before anything reads the session's elapsed time. */
+    @Synchronized
+    fun onReboot(context: Context) {
+        val session = load(context)
+        val rebased = deepWorkAfterReboot(session, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        if (rebased != session) save(context, rebased)
     }
 
     fun continueOpenEnded(
@@ -218,8 +250,20 @@ object DeepWorkStore {
             .putLong("last_completed_at", System.currentTimeMillis())
             .apply()
         save(context, DeepWorkSession())
+        DeepWorkEndScheduler.cancel(context)
         return creditedSeconds
     }
+}
+
+internal fun deepWorkEarningRule(rules: List<EarnItRuleStore.Rule>, linkedId: String?): EarnItRuleStore.Rule? =
+    rules.firstOrNull { it.id == linkedId && supportsDeepWorkEarning(it.type) }
+        ?: rules.firstOrNull { supportsDeepWorkEarning(it.type) }
+
+/** Earned Reward Time as a ticking clock, e.g. "+1:05". */
+internal fun formatDeepWorkEarnedClock(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0L)
+    return if (safe >= 3600) "+%d:%02d:%02d".format(safe / 3600, (safe % 3600) / 60, safe % 60)
+    else "+%d:%02d".format(safe / 60, safe % 60)
 }
 
 internal fun supportsDeepWorkEarning(type: EarnItRuleStore.RuleType): Boolean = type == EarnItRuleStore.RuleType.EarnRewardTime
@@ -290,18 +334,116 @@ fun DeepWorkHomeCard(active: Boolean, premium: Boolean = true, onClick: () -> Un
         }
     }
 }
-@OptIn(ExperimentalMaterial3Api::class) @Composable fun DeepWorkSetupSheet(linkedRule:EarnItRuleStore.Rule?,apps:List<EarnItRuleStore.LaunchableApp> = emptyList(),onDismiss:()->Unit,onStart:(Long?)->Unit){
-    val context=LocalContext.current;var selected by remember{mutableStateOf<Long?>(1800)};var custom by remember{mutableStateOf("45")};var customSelected by remember{mutableStateOf(false)};var showDndRationale by remember{mutableStateOf(false)};var standaloneBlocked by remember{mutableStateOf(DeepWorkStore.standaloneBlockedPackages(context))}
-    ModalBottomSheet(onDismissRequest=onDismiss){Column(Modifier.fillMaxWidth().padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Icon(Icons.Rounded.Star,null);Text("Start Deep Work",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold)
-        Text("Silences distractions, automatically enables Do Not Disturb when available, and blocks distracting apps.",textAlign=TextAlign.Center)
-        Text(linkedRule?.let{"Every 10 min of Deep Work earns ${it.rewardSecondsPerProductiveSecond} min Reward Time."}?:"Standalone session — no Reward Time rule is linked.")
-        listOf(null to "No goal",1800L to "30 minutes",3600L to "1 hour",7200L to "2 hours").forEach{(v,l)->Row(Modifier.fillMaxWidth().clickable{selected=v;customSelected=false},verticalAlignment=Alignment.CenterVertically){RadioButton(!customSelected&&selected==v,{selected=v;customSelected=false});Text(l)}}
-        Row(Modifier.fillMaxWidth().clickable{customSelected=true},verticalAlignment=Alignment.CenterVertically){RadioButton(customSelected,{customSelected=true});OutlinedTextField(custom,{custom=it.filter(Char::isDigit)},label={Text("Custom minutes")},singleLine=true)}
-        if(linkedRule==null&&apps.isNotEmpty()){Text("Block during standalone Deep Work",fontWeight=FontWeight.SemiBold);apps.take(6).forEach{app->Row(Modifier.fillMaxWidth().clickable{standaloneBlocked=if(app.packageName in standaloneBlocked)standaloneBlocked-app.packageName else standaloneBlocked+app.packageName;DeepWorkStore.setStandaloneBlockedPackages(context,standaloneBlocked)},verticalAlignment=Alignment.CenterVertically){Checkbox(app.packageName in standaloneBlocked,null);Text(app.name)}}}
-        Button({val manager=context.getSystemService(NotificationManager::class.java);val prefs=context.getSharedPreferences("deep_work",0);if(!manager.isNotificationPolicyAccessGranted&&!prefs.getBoolean("dnd_rationale_seen",false))showDndRationale=true else onStart(if(customSelected)custom.toLongOrNull()?.coerceAtLeast(1)?.times(60) else selected)},Modifier.fillMaxWidth()){Text("Start")}
-    }}
-    if(showDndRationale)AlertDialog(onDismissRequest={showDndRationale=false},title={Text("Silence interruptions automatically")},text={Text("Allow Do Not Disturb access so Deep Work can silence notifications, then restore your previous setting. Deep Work still works without it.")},confirmButton={TextButton({context.getSharedPreferences("deep_work",0).edit().putBoolean("dnd_rationale_seen",true).apply();showDndRationale=false;context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))}){Text("Open settings")}},dismissButton={TextButton({context.getSharedPreferences("deep_work",0).edit().putBoolean("dnd_rationale_seen",true).apply();showDndRationale=false;onStart(if(customSelected)custom.toLongOrNull()?.coerceAtLeast(1)?.times(60) else selected)}){Text("Not now")}})
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DeepWorkSetupSheet(
+    linkedRule: EarnItRuleStore.Rule?,
+    apps: List<EarnItRuleStore.LaunchableApp> = emptyList(),
+    onDismiss: () -> Unit,
+    onStart: (Long?) -> Unit
+) {
+    val context = LocalContext.current
+    // 0 = 30 min, 1 = 1 hour, 2 = custom
+    var choice by remember { mutableStateOf(0) }
+    var customMinutes by remember { mutableStateOf(45) }
+    var showDndRationale by remember { mutableStateOf(false) }
+    val goalSeconds: Long = when (choice) {
+        0 -> 1_800L
+        1 -> 3_600L
+        else -> customMinutes * 60L
+    }
+    fun start() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val prefs = context.getSharedPreferences("deep_work", 0)
+        if (!manager.isNotificationPolicyAccessGranted && !prefs.getBoolean("dnd_rationale_seen", false)) {
+            showDndRationale = true
+        } else {
+            onStart(goalSeconds)
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Text("Start Deep Work", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                linkedRule?.let { "Do Not Disturb turns on and every app your rules lock stays blocked. Every 10 min of Deep Work earns ${it.rewardSecondsPerProductiveSecond} min." }
+                    ?: "Do Not Disturb turns on and every app your rules lock stays blocked until you finish.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SectionLabel("Focus for")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("30 min", "1 hour", "Custom").forEachIndexed { index, label ->
+                    PresetChip(text = label, selected = choice == index, onClick = { choice = index }, modifier = Modifier.weight(1f))
+                }
+            }
+            if (choice == 2) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StepperButton("−", enabled = customMinutes > 5) { customMinutes = (customMinutes - 5).coerceAtLeast(5) }
+                    Text(
+                        text = if (customMinutes >= 60 && customMinutes % 60 == 0) "${customMinutes / 60} hr" else if (customMinutes > 60) "${customMinutes / 60} hr ${customMinutes % 60} min" else "$customMinutes min",
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StepperButton("+", enabled = customMinutes < 240) { customMinutes = (customMinutes + 5).coerceAtMost(240) }
+                }
+            }
+            PrimaryPillButton(text = "Start", onClick = { start() })
+        }
+    }
+    if (showDndRationale) AlertDialog(
+        onDismissRequest = { showDndRationale = false },
+        title = { Text("Silence interruptions automatically") },
+        text = { Text("Allow Do Not Disturb access so Deep Work can silence notifications, then restore your previous setting. Deep Work still works without it.") },
+        confirmButton = {
+            TextButton({
+                context.getSharedPreferences("deep_work", 0).edit().putBoolean("dnd_rationale_seen", true).apply()
+                showDndRationale = false
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            }) { Text("Open settings") }
+        },
+        dismissButton = {
+            TextButton({
+                context.getSharedPreferences("deep_work", 0).edit().putBoolean("dnd_rationale_seen", true).apply()
+                showDndRationale = false
+                onStart(goalSeconds)
+            }) { Text("Not now") }
+        }
+    )
+}
+
+@Composable
+private fun StepperButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.headlineSmall,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        )
+    }
 }
 @Composable fun DeepWorkScreen(session:DeepWorkSession,onActivated:()->Unit,onContinue:(Long)->Unit,onFinish:(Long)->Unit){
     val context=LocalContext.current;var ne by remember{mutableLongStateOf(SystemClock.elapsedRealtime())};var nw by remember{mutableLongStateOf(System.currentTimeMillis())}
@@ -313,7 +455,7 @@ fun DeepWorkHomeCard(active: Boolean, premium: Boolean = true, onClick: () -> Un
     Box(Modifier.fillMaxSize().padding(28.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(22.dp)){
         Icon(Icons.Rounded.Star,null,Modifier.size(72.dp));when(phase){
             DeepWorkPhase.Preparing->{Text("Starting Deep Work",style=MaterialTheme.typography.headlineMedium);Text("Put your phone down and focus",textAlign=TextAlign.Center);Text((((session.preparationEndsElapsedRealtime-ne)/1000)+1).coerceAtLeast(1).toString(),style=MaterialTheme.typography.displayLarge);Text(if(context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)"Do Not Disturb turning on…" else "Do Not Disturb access not granted")}
-            DeepWorkPhase.Active->{Text("Deep Work Active");Text(formatDeepWorkDuration(remaining?:elapsed),style=MaterialTheme.typography.displayLarge);Text(if(remaining==null)"elapsed" else "remaining");if(linkedRule!=null){Text("Earning Reward Time for: ${linkedRule.productiveName}");Text("+${formatDeepWorkReward(rewardSeconds)} Reward Time earned")};OutlinedButton({onFinish(eligibleDeepWorkSeconds(session,elapsed))}){Text("End Session")}}
+            DeepWorkPhase.Active->{Text("Deep Work Active");Text(formatDeepWorkDuration(remaining?:elapsed),style=MaterialTheme.typography.displayLarge);Text(if(remaining==null)"elapsed" else "remaining");if(linkedRule!=null){Text(formatDeepWorkEarnedClock(rewardSeconds),style=MaterialTheme.typography.displayMedium,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold);Text("Reward Time earned for ${linkedRule.displayName}",textAlign=TextAlign.Center,color=MaterialTheme.colorScheme.onSurfaceVariant)};OutlinedButton({onFinish(eligibleDeepWorkSeconds(session,elapsed))}){Text("End Session")}}
             DeepWorkPhase.GoalComplete->{Text("Goal Complete!",style=MaterialTheme.typography.headlineMedium);Text("Saving your Reward Time...",textAlign=TextAlign.Center)}
             else->Unit
         }

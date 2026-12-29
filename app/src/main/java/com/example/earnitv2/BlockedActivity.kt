@@ -30,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +48,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.kaleel.earnitv2.ui.theme.EarnitV2Theme
 import com.kaleel.earnitv2.ui.theme.WarmInk
 import java.util.Calendar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class BlockedActivity : ComponentActivity() {
     private var ruleId by mutableStateOf<String?>(null)
@@ -59,7 +69,10 @@ class BlockedActivity : ComponentActivity() {
     private var blockedReason by mutableStateOf(RuleAccessEvaluator.DenialReason.OutOfRewardTime)
     private var fallbackMessage by mutableStateOf<String?>(null)
     private var incompleteRequirements by mutableStateOf(emptyList<BlockedRequirementUiState>())
+    /** Today's to-dos when this rule asks for them. Kept on screen after they are all checked. */
+    private var todos by mutableStateOf<DailyTodoList?>(null)
     private var scheduleStatus by mutableStateOf<BlockedScheduleUiState?>(null)
+    private var checkInCommitment by mutableStateOf<DailyCommitment?>(null)
     private var availableRewardTimeLabel by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,17 +82,37 @@ class BlockedActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(WarmInk.toArgb())
         )
         updateRuleFromIntent(intent)
+        refreshFromOtherDevicesWhileVisible()
         setContent {
             EarnitV2Theme(darkTheme = true, dynamicColor = false) {
                 BackHandler(onBack = ::returnHome)
+                val checkIn = checkInCommitment
                 if (blockedReason == RuleAccessEvaluator.DenialReason.DailyCommitmentMissing) {
                     DailyCommitmentScreen(
                         blockedAppName = blockedAppName ?: "this app",
+                        blockedPackage = blockedPackage,
                         onCommit = { commitment, minutes, importance ->
                             BenjaminFranklinStore.saveToday(this, commitment, minutes, importance)
                             updateRuleFromIntent(intent)
                             blockedPackage?.let { packageName -> openApp(packageName, blockedAppName) } ?: returnHome()
                         },
+                        onNotNow = ::returnHome
+                    )
+                } else if (checkIn != null) {
+                    EveningCheckInScreen(
+                        commitment = checkIn,
+                        blockedAppName = blockedAppName,
+                        blockedPackage = blockedPackage,
+                        onAnswer = { completed, reflection ->
+                            BenjaminFranklinStore.review(this, checkIn.date, completed, reflection)
+                            if (PlanTomorrowActivity.openAfterCheckIn(this)) finish() else continueAfterCheckIn()
+                        },
+                        onNotNow = ::returnHome
+                    )
+                } else if (blockedReason == RuleAccessEvaluator.DenialReason.PlanTomorrowMissing) {
+                    PlanLockScreen(
+                        state = PlanLockUiState.from(this, blockedAppName),
+                        onPlan = { startActivity(PlanTomorrowActivity.planIntent(this)) },
                         onNotNow = ::returnHome
                     )
                 } else BlockedScreen(
@@ -88,7 +121,11 @@ class BlockedActivity : ComponentActivity() {
                     blockedDomain = blockedDomain,
                     earnApps = earnApps,
                     blockedReason = blockedReason,
-                    incompleteRequirements = incompleteRequirements,
+                    incompleteRequirements = incompleteRequirements.filterNot { it.isTodos },
+                    todos = todos,
+                    onSetTodoDone = { todo, done -> DailyTodoStore.setDone(this, todo.id, done); recheckAccess() },
+                    onAddTodo = { DailyTodoStore.add(this, it); recheckAccess() },
+                    onRemoveTodo = { DailyTodoStore.remove(this, it.id); recheckAccess() },
                     scheduleStatus = scheduleStatus,
                     fallbackMessage = fallbackMessage,
                     availableRewardTimeLabel = availableRewardTimeLabel,
@@ -110,22 +147,99 @@ class BlockedActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateRuleFromIntent(intent)
-        val domain = blockedDomain
-        if (domain != null) {
-            val calendar = Calendar.getInstance()
-            val result = RuleAccessEvaluator.evaluateDomain(
-                EarnItRuleStore.getRules(this), domain, when (calendar.get(Calendar.DAY_OF_WEEK)) {
-                    Calendar.MONDAY -> 1; Calendar.TUESDAY -> 2; Calendar.WEDNESDAY -> 3
-                    Calendar.THURSDAY -> 4; Calendar.FRIDAY -> 5; Calendar.SATURDAY -> 6; else -> 7
-                },
-                calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-            ) { rule -> RuleAccessEvaluator.RuleRuntimeState(
+        if (blockedReason == RuleAccessEvaluator.DenialReason.EveningCheckInDue && checkInCommitment == null) {
+            continueAfterCheckIn() // answered from the notification, or the day ended
+            return
+        }
+        if (blockedReason == RuleAccessEvaluator.DenialReason.PlanTomorrowMissing &&
+            PlanTomorrowStore.lockingPlan(this) == null
+        ) {
+            continueAfterCheckIn() // the plan is done
+            return
+        }
+        if (blockedDomain != null && currentAccess()?.allowed == true) returnToChrome()
+    }
+
+    /** Reopens what was blocked; the accessibility service blocks it again if anything else applies. */
+    private fun continueAfterCheckIn() {
+        val packageName = blockedPackage
+        when {
+            blockedDomain != null -> returnToChrome()
+            packageName != null -> {
+                openApp(packageName, blockedAppName)
+                finish()
+            }
+            else -> returnHome()
+        }
+    }
+
+    /** Re-evaluates what this screen is blocking against the latest local and synced state. */
+    private fun currentAccess(): RuleAccessEvaluator.Result? {
+        val calendar = Calendar.getInstance()
+        val day = when (calendar.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> 1; Calendar.TUESDAY -> 2; Calendar.WEDNESDAY -> 3
+            Calendar.THURSDAY -> 4; Calendar.FRIDAY -> 5; Calendar.SATURDAY -> 6; else -> 7
+        }
+        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        val rules = EarnItRuleStore.getRules(this)
+        val runtimeState = { rule: EarnItRuleStore.Rule ->
+            RuleAccessEvaluator.RuleRuntimeState(
                 RewardLedger.snapshot(this, rule).remainingRewardSeconds,
                 RewardLedger.completionProgress(this, rule),
-                BenjaminFranklinStore.today(this) != null
-            ) }
-            if (result.allowed) returnToChrome()
+                BenjaminFranklinStore.today(this) != null,
+                BenjaminFranklinStore.checkInDue(this) != null,
+                PlanTomorrowStore.locksRule(this, rule, blockedPackage.takeIf { blockedDomain == null })
+            )
         }
+        val domain = blockedDomain
+        val packageName = blockedPackage
+        return when {
+            domain != null -> RuleAccessEvaluator.evaluateDomain(rules, domain, day, minute, runtimeState)
+            packageName != null -> RuleAccessEvaluator.evaluate(rules, packageName, day, minute, runtimeState)
+            else -> null
+        }
+    }
+
+    /**
+     * Complete-to-Unlock progress and Reward Time can be made on another device (the Chrome
+     * extension). While this screen is waiting on them, pull the shared ledger now and every
+     * 30 seconds instead of waiting for the next background sync, and get out of the way as soon
+     * as the app or site is allowed.
+     */
+    private fun refreshFromOtherDevicesWhileVisible() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    if (blockedReason in REASONS_OTHER_DEVICES_CAN_CLEAR) {
+                        val synced = withContext(Dispatchers.IO) { CloudSync.syncForWaitingScreen(applicationContext) }
+                        if (synced) recheckAccess()
+                    }
+                    delay(OTHER_DEVICE_REFRESH_MILLIS)
+                }
+            }
+        }
+    }
+
+    /** After progress from another device or a checked to-do: open up if allowed, else show the new state. */
+    private fun recheckAccess() {
+        if (isFinishing) return
+        val access = currentAccess()
+        if (access?.allowed != true) {
+            updateRuleFromIntent(intent) // show the combined progress
+            return
+        }
+        if (blockedDomain != null) {
+            returnToChrome()
+            return
+        }
+        val launch = blockedPackage?.let { packageManager.getLaunchIntentForPackage(it) }
+        if (launch == null) {
+            updateRuleFromIntent(intent)
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launch)
+        finish()
     }
 
     private fun updateRuleFromIntent(intent: Intent?) {
@@ -146,10 +260,14 @@ class BlockedActivity : ComponentActivity() {
         blockedReason = intent?.getStringExtra(EXTRA_BLOCKED_REASON)?.let { rawReason ->
             RuleAccessEvaluator.DenialReason.entries.firstOrNull { it.name == rawReason }
         } ?: RuleAccessEvaluator.DenialReason.OutOfRewardTime
+        checkInCommitment = if (blockedReason == RuleAccessEvaluator.DenialReason.EveningCheckInDue) {
+            BenjaminFranklinStore.checkInDue(this)
+        } else null
         incompleteRequirements = blockedRequirementUiStates(
             rule = rule,
             progressSeconds = RewardLedger.completionProgress(this, rule)
         )
+        todos = if (rule.requirements.any { it.isTodos }) DailyTodoStore.today(this) else null
         scheduleStatus = blockedScheduleUiState(rule)
         availableRewardTimeLabel = if (rule.type == EarnItRuleStore.RuleType.EarnRewardTime) {
             EarnItUiFormatters.rewardTimeAvailability(RewardLedger.snapshot(this, rule).remainingRewardSeconds)
@@ -215,6 +333,15 @@ class BlockedActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val OTHER_DEVICE_REFRESH_MILLIS = 30_000L
+        private val REASONS_OTHER_DEVICES_CAN_CLEAR = setOf(
+            RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete,
+            RuleAccessEvaluator.DenialReason.OutOfRewardTime,
+            // Today's commitment, or tonight's answer, can come from Chrome (or another device).
+            RuleAccessEvaluator.DenialReason.DailyCommitmentMissing,
+            RuleAccessEvaluator.DenialReason.EveningCheckInDue
+        )
+
         const val EXTRA_RULE_ID = "com.kaleel.earnitv2.extra.RULE_ID"
         const val EXTRA_BLOCKED_APP_NAME = "com.kaleel.earnitv2.extra.BLOCKED_APP_NAME"
         const val EXTRA_BLOCKED_PACKAGE = "com.kaleel.earnitv2.extra.BLOCKED_PACKAGE"
@@ -258,6 +385,16 @@ fun blockedScreenPresentation(reason: RuleAccessEvaluator.DenialReason): Blocked
         RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> BlockedScreenPresentation(
             ruleType = EarnItRuleStore.RuleType.CompleteToUnlock,
             title = "Set today's commitment",
+            sectionTitle = null
+        )
+        RuleAccessEvaluator.DenialReason.EveningCheckInDue -> BlockedScreenPresentation(
+            ruleType = EarnItRuleStore.RuleType.CompleteToUnlock,
+            title = "Evening check-in",
+            sectionTitle = null
+        )
+        RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> BlockedScreenPresentation(
+            ruleType = EarnItRuleStore.RuleType.CompleteToUnlock,
+            title = "Plan your day first",
             sectionTitle = null
         )
         RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> BlockedScreenPresentation(
@@ -381,6 +518,10 @@ fun BlockedScreen(
     onViewMoreEarningApps: () -> Unit,
     onNotNow: () -> Unit,
     availableRewardTimeLabel: String? = null,
+    todos: DailyTodoList? = null,
+    onSetTodoDone: (DailyTodo, Boolean) -> Unit = { _, _ -> },
+    onAddTodo: (String) -> Unit = {},
+    onRemoveTodo: (DailyTodo) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val presentation = blockedScreenPresentation(blockedReason)
@@ -401,16 +542,25 @@ fun BlockedScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            BlockedRuleHeader(
-                ruleType = presentation.ruleType,
-                title = presentation.title
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_earnit_glasses),
+                contentDescription = null,
+                modifier = Modifier.padding(top = 36.dp).width(168.dp)
             )
-            BlockedAppIdentity(
-                packageName = blockedPackage,
-                isWebsite = blockedDomain != null,
-                appName = blockedAppName,
-                description = blockedDescription(blockedReason, blockedAppName)
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${websiteLabel(blockedDomain ?: "").takeIf { blockedDomain != null } ?: blockedAppName} is locked",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = lockedReasonLine(blockedReason),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (availableRewardTimeLabel != null) {
                 Text(
                     text = availableRewardTimeLabel,
@@ -426,7 +576,7 @@ fun BlockedScreen(
             ) {
                 when (blockedReason) {
                     RuleAccessEvaluator.DenialReason.OutOfRewardTime -> {
-                        BlockedSectionTitle(presentation.sectionTitle.orEmpty(), accentColor)
+                        SectionLabel("Earn it back")
                         EarnAppsAvailable(
                             earnApps = earnApps,
                             onOpenEarnApp = onOpenEarnApp,
@@ -435,15 +585,28 @@ fun BlockedScreen(
                         )
                     }
                     RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> {
-                        BlockedSectionTitle(presentation.sectionTitle.orEmpty(), accentColor)
-                        RequirementsRemaining(
-                            requirements = incompleteRequirements,
-                            onOpenRequirementApp = onOpenRequirementApp,
-                            onViewMore = onViewMoreEarningApps,
-                            accentColor = accentColor
-                        )
+                        SectionLabel("Finish these first")
+                        if (todos == null || incompleteRequirements.isNotEmpty()) {
+                            RequirementsRemaining(
+                                requirements = incompleteRequirements,
+                                onOpenRequirementApp = onOpenRequirementApp,
+                                onViewMore = onViewMoreEarningApps,
+                                accentColor = accentColor
+                            )
+                        }
+                        if (todos != null) {
+                            DailyTodosCard(
+                                list = todos,
+                                accentColor = accentColor,
+                                onSetDone = onSetTodoDone,
+                                onAdd = onAddTodo,
+                                onRemove = onRemoveTodo
+                            )
+                        }
                     }
-                    RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> Unit
+                    RuleAccessEvaluator.DenialReason.DailyCommitmentMissing,
+                    RuleAccessEvaluator.DenialReason.EveningCheckInDue,
+                    RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> Unit
                     RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> {
                         if (scheduleStatus != null) {
                             BlockedScheduleStatusCard(scheduleStatus, accentColor)
@@ -462,6 +625,15 @@ fun BlockedScreen(
             BlockedNotNowAction(onClick = onNotNow)
         }
     }
+}
+
+internal fun lockedReasonLine(reason: RuleAccessEvaluator.DenialReason): String = when (reason) {
+    RuleAccessEvaluator.DenialReason.OutOfRewardTime -> "You're out of Reward Time. Earn more and it opens right back up."
+    RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "Finish today's requirements and it unlocks for the rest of the day."
+    RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment first."
+    RuleAccessEvaluator.DenialReason.EveningCheckInDue -> "Answer tonight's check-in first."
+    RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> "Finish your plan and it opens again."
+    RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> "Your schedule has it locked right now."
 }
 
 @Composable
@@ -588,6 +760,8 @@ fun blockedDescription(reason: RuleAccessEvaluator.DenialReason, blockedAppName:
         RuleAccessEvaluator.DenialReason.ScheduledBlockActive -> "$blockedAppName is blocked by a Scheduled Block Rule right now."
         RuleAccessEvaluator.DenialReason.CompleteToUnlockIncomplete -> "$blockedAppName unlocks after this Rule's requirements are complete."
         RuleAccessEvaluator.DenialReason.DailyCommitmentMissing -> "Set today's commitment before this app can unlock."
+        RuleAccessEvaluator.DenialReason.EveningCheckInDue -> "Say whether you did today's commitment before $blockedAppName can open."
+        RuleAccessEvaluator.DenialReason.PlanTomorrowMissing -> "$blockedAppName opens again once your day is planned."
         RuleAccessEvaluator.DenialReason.OutOfRewardTime -> "$blockedAppName uses Reward Time from this Rule."
     }
 }
@@ -595,41 +769,124 @@ fun blockedDescription(reason: RuleAccessEvaluator.DenialReason, blockedAppName:
 @Composable
 private fun DailyCommitmentScreen(
     blockedAppName: String,
+    blockedPackage: String?,
     onCommit: (String, Int, String) -> Unit,
     onNotNow: () -> Unit
 ) {
     val context = LocalContext.current
-    val monthlyGoal = remember { BenjaminFranklinStore.currentMonthlyGoal(context)?.goal }
-    val weeklyGoal = remember { BenjaminFranklinStore.currentWeeklyGoal(context)?.goal }
+    var monthlyGoal by remember { mutableStateOf(BenjaminFranklinStore.currentMonthlyGoal(context)?.goal) }
+    var weeklyGoal by remember { mutableStateOf(BenjaminFranklinStore.currentWeeklyGoal(context)?.goal) }
+    var editingGoal by remember { mutableStateOf<String?>(null) }
     var commitment by remember { mutableStateOf("") }
-    var estimatedMinutes by remember { mutableStateOf("60") }
+    var durationChoice by remember { mutableStateOf(1) }
+    var customMinutes by remember { mutableStateOf(90) }
     var importance by remember { mutableStateOf("") }
-    Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(text = "Benjamin Franklin Mode", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Before $blockedAppName can unlock, choose what good you will accomplish today.",
-            style = MaterialTheme.typography.headlineSmall
-        )
-        BfGoalContext(monthlyGoal = monthlyGoal, weeklyGoal = weeklyGoal)
-        Text(
-            text = "What good shall I do today?",
-            style = MaterialTheme.typography.titleMedium
-        )
-        TextField(value = commitment, onValueChange = { commitment = it }, label = { Text("Today's commitment") }, modifier = Modifier.fillMaxWidth())
-        TextField(value = estimatedMinutes, onValueChange = { estimatedMinutes = it.filter(Char::isDigit) }, label = { Text("Estimated duration (minutes)") }, modifier = Modifier.fillMaxWidth())
-        TextField(value = importance, onValueChange = { importance = it }, label = { Text("Why is this important? (optional)") }, modifier = Modifier.fillMaxWidth())
-        Button(
-            onClick = { onCommit(commitment.trim(), estimatedMinutes.toIntOrNull() ?: 0, importance) },
-            enabled = commitment.isNotBlank() && (estimatedMinutes.toIntOrNull() ?: 0) > 0,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Set today's commitment") }
-        TextButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth()) {
-            Text("Not now")
+    val minutes = when (durationChoice) { 0 -> 30; 1 -> 60; else -> customMinutes }
+    androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    if (blockedPackage != null) EarnItAppIcon(packageName = blockedPackage, appName = blockedAppName, size = 36.dp)
+                    SectionLabel("Benjamin Franklin Mode", color = MaterialTheme.colorScheme.primary)
+                }
+                Text("What good will you do today?", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Set it once and $blockedAppName unlocks. You'll check it off tonight.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                RedesignCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                    CommitmentGoalRow("Month", monthlyGoal) { editingGoal = "Month" }
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    CommitmentGoalRow("Week", weeklyGoal) { editingGoal = "Week" }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FieldLabel("Today I will")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = commitment,
+                        onValueChange = { commitment = it },
+                        placeholder = { Text("Finish the onboarding screens") },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FieldLabel("About how long?")
+                    SegmentedChoice(
+                        options = listOf(0, 1, 2),
+                        selected = durationChoice,
+                        label = { listOf("30 min", "1 hour", "Custom")[it] },
+                        onSelect = { durationChoice = it }
+                    )
+                    if (durationChoice == 2) MinuteStepper(minutes = customMinutes, onChange = { customMinutes = it }, max = 12 * 60)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row {
+                        FieldLabel("Why it matters ")
+                        Text("(optional)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = importance,
+                        onValueChange = { importance = it },
+                        placeholder = { Text("One line is enough") },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(Modifier.size(12.dp))
+            PrimaryPillButton(
+                text = "Commit and open $blockedAppName",
+                onClick = { onCommit(commitment.trim(), minutes, importance) },
+                enabled = commitment.isNotBlank()
+            )
+            TextButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth()) { Text("Not now") }
         }
+    }
+    editingGoal?.let { which ->
+        var draft by remember(which) { mutableStateOf((if (which == "Month") monthlyGoal else weeklyGoal).orEmpty()) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editingGoal = null },
+            title = { Text(if (which == "Month") "This month's goal" else "This week's goal") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val goal = draft.trim()
+                    if (which == "Month") {
+                        if (goal.isEmpty()) BenjaminFranklinStore.clearMonthlyGoal(context, java.time.YearMonth.now())
+                        else BenjaminFranklinStore.saveMonthlyGoal(context, java.time.YearMonth.now(), goal)
+                        monthlyGoal = goal.ifEmpty { null }
+                    } else {
+                        if (goal.isEmpty()) BenjaminFranklinStore.clearWeeklyGoal(context, java.time.LocalDate.now())
+                        else BenjaminFranklinStore.saveWeeklyGoal(context, java.time.LocalDate.now(), goal)
+                        weeklyGoal = goal.ifEmpty { null }
+                    }
+                    editingGoal = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingGoal = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun CommitmentGoalRow(label: String, goal: String?, onEdit: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(52.dp))
+        Text(
+            goal ?: "Not set",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (goal == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onEdit) { Text(if (goal == null) "Set" else "Edit") }
     }
 }
 

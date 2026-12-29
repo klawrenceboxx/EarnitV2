@@ -66,8 +66,18 @@ object EarnItRuleStore {
         val blockedDomains: List<String> = emptyList(),
         val requiresDailyCommitment: Boolean = false,
         val lastActivatedAtMillis: Long = 0L,
-        val inactiveReason: RuleInactiveReason = RuleInactiveReason.None
+        val inactiveReason: RuleInactiveReason = RuleInactiveReason.None,
+        /** Optional name the person gave the Rule. Blank means "use the first locked app". */
+        val name: String = "",
+        /**
+         * Answers to "include the website too?", by package: a hostname, or [AppWebsites.APP_ONLY].
+         * No entry means nobody was asked. Blocked websites live in [blockedDomains].
+         */
+        val appWebsites: Map<String, String> = emptyMap()
     ) {
+        val displayName: String = name.trim().ifBlank {
+            blockedApps.firstOrNull()?.name ?: blockedDomains.firstOrNull() ?: "Rule"
+        }
         val normalizedBlockedDomains: List<String> = blockedDomains
             .mapNotNull(DomainNormalizer::normalize)
             .distinct()
@@ -102,6 +112,18 @@ object EarnItRuleStore {
             return earnApps.firstOrNull { it.packageName == packageName }
         }
 
+        /** Apps on this Rule whose included website matches [host]; time there counts as the app. */
+        fun countedAppsForHost(host: String): Set<String> {
+            val counted = when (type) {
+                RuleType.EarnRewardTime -> earnAppPackages
+                RuleType.CompleteToUnlock -> requirements.map { it.app.packageName }.toSet()
+                RuleType.ScheduledBlock -> emptySet()
+            }
+            return counted.filter { packageName ->
+                appWebsites[packageName]?.let { DomainMatcher.matches(it, host) } == true
+            }.toSet()
+        }
+
         fun isActiveNow(): Boolean {
             val calendar = Calendar.getInstance()
             return isActiveAt(
@@ -109,6 +131,10 @@ object EarnItRuleStore {
                 minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
             )
         }
+
+        /** On all day, every day. */
+        val isAlwaysActive: Boolean
+            get() = activeDays.containsAll(allDays) && effectiveTimeWindows.any { it.startMinute == 0 && it.endMinute == 1_440 }
 
         fun isActiveAt(day: Int, minuteOfDay: Int): Boolean {
             val safeMinute = minuteOfDay.coerceIn(0, 1_439)
@@ -141,7 +167,7 @@ object EarnItRuleStore {
         policy: FeatureAccessPolicy = FeatureAccessPolicy.current(context)
     ): List<Rule> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val decodedRules = decodeRules(prefs.getString(KEY_RULES, null))
+        val decodedRules = savedRules(prefs.getString(KEY_RULES, null))
         val expiredPauseRuleIds = EarnItPauseStore.expiredRuleIds(context)
         val savedRules = if (expiredPauseRuleIds.isEmpty()) {
             decodedRules
@@ -199,7 +225,6 @@ object EarnItRuleStore {
             .map { it.copy(blockedDomains = it.normalizedBlockedDomains) }
             .filter { it.blockedApps.isNotEmpty() || it.normalizedBlockedDomains.isNotEmpty() }
             .distinctBy { it.id }
-            .withoutEnabledEarnRewardConflicts()
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_RULES, encodeRules(cleanRules))
@@ -220,6 +245,7 @@ object EarnItRuleStore {
             activatedAtMillis = System.currentTimeMillis()
         )
         if (result is RuleActivationResult.Allowed) {
+            if (rules.none { it.id == rule.id }) RewardLedger.startEarningFrom(context, rule.id)
             saveRules(context, result.rules)
         }
         return result
@@ -325,17 +351,7 @@ object EarnItRuleStore {
         }
     }
 
-    fun formatMinute(minute: Int): String {
-        val safeMinute = if (minute == 1_440) 0 else minute.coerceIn(0, 1_439)
-        val hour24 = safeMinute / 60
-        val minutes = safeMinute % 60
-        val suffix = if (hour24 < 12) "AM" else "PM"
-        val hour12 = when (val raw = hour24 % 12) {
-            0 -> 12
-            else -> raw
-        }
-        return "$hour12:${minutes.toString().padStart(2, '0')} $suffix"
-    }
+    fun formatMinute(minute: Int): String = ClockTime.label(minute)
 
     private fun migratedSingleRule(context: Context): Rule {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -406,6 +422,28 @@ object EarnItRuleStore {
             .distinctBy { it.app.packageName }
     }
 
+
+    private fun encodeAppWebsites(websites: Map<String, String>): String {
+        return websites.toSortedMap().entries.joinToString(APP_RECORD_SEPARATOR) { (packageName, website) ->
+            packageName + APP_FIELD_SEPARATOR + website
+        }
+    }
+
+    private fun decodeAppWebsites(rawValue: String?): Map<String, String> {
+        if (rawValue.isNullOrBlank()) return emptyMap()
+        return normalizeAppWebsites(rawValue.lines().associate { line ->
+            line.substringBefore(APP_FIELD_SEPARATOR) to line.substringAfter(APP_FIELD_SEPARATOR, "")
+        })
+    }
+
+    /** Drops entries whose website is not a real hostname. "App only" answers are kept. */
+    internal fun normalizeAppWebsites(websites: Map<String, String>): Map<String, String> {
+        return websites.mapNotNull { (packageName, website) ->
+            if (packageName.isBlank()) return@mapNotNull null
+            val normalized = if (website == AppWebsites.APP_ONLY) website else DomainNormalizer.normalize(website)
+            normalized?.let { packageName to it }
+        }.toMap()
+    }
 
     private fun encodeTimeWindows(windows: List<TimeWindow>): String {
         return normalizeTimeWindows(windows).joinToString(APP_RECORD_SEPARATOR) { window ->
@@ -502,9 +540,11 @@ object EarnItRuleStore {
             .ifEmpty { allDays.toSet() }
     }
 
+    const val MAX_RULE_NAME_LENGTH = 40
+
     internal fun encodeRules(rules: List<Rule>): String {
         return rules.joinToString(RULE_RECORD_SEPARATOR) { rule ->
-            listOf(
+            listOfNotNull(
                 rule.id,
                 rule.productivePackage,
                 rule.productiveName,
@@ -521,9 +561,24 @@ object EarnItRuleStore {
                 encodeBlockedDomains(rule.normalizedBlockedDomains),
                 rule.lastActivatedAtMillis.toString(),
                 rule.inactiveReason.name,
-                rule.requiresDailyCommitment.toString()
+                rule.requiresDailyCommitment.toString(),
+                rule.name.trim(),
+                // Left out when empty so Rules saved before this field keep the same Strict Mode fingerprint.
+                encodeAppWebsites(rule.appWebsites).takeIf { it.isNotEmpty() }
             ).joinToString(RULE_FIELD_SEPARATOR) { encodeField(it) }
         }
+    }
+
+    private class Decoded(val rawValue: String, val uses24Hour: Boolean, val rules: List<Rule>)
+
+    @Volatile private var lastDecoded: Decoded? = null
+
+    /** Rules are read many times a second and rarely change. Their labels also depend on the 24-hour setting. */
+    internal fun savedRules(rawValue: String?): List<Rule> {
+        rawValue ?: return emptyList()
+        val uses24Hour = ClockTime.uses24Hour
+        lastDecoded?.let { if (it.uses24Hour == uses24Hour && it.rawValue == rawValue) return it.rules }
+        return decodeRules(rawValue).also { lastDecoded = Decoded(rawValue, uses24Hour, it) }
     }
 
     internal fun decodeRules(rawValue: String?): List<Rule> {
@@ -559,6 +614,7 @@ object EarnItRuleStore {
                     RuleInactiveReason.entries.firstOrNull { it.name == rawReason }
                 } ?: RuleInactiveReason.None
                 val requiresDailyCommitment = fields.getOrNull(16)?.toBooleanStrictOrNull() ?: false
+                val name = fields.getOrNull(17).orEmpty().take(MAX_RULE_NAME_LENGTH)
                 Rule(
                     id = id,
                     productivePackage = productivePackage,
@@ -576,27 +632,12 @@ object EarnItRuleStore {
                     blockedDomains = blockedDomains,
                     requiresDailyCommitment = requiresDailyCommitment && type == RuleType.CompleteToUnlock,
                     lastActivatedAtMillis = lastActivatedAtMillis,
-                    inactiveReason = inactiveReason
+                    inactiveReason = inactiveReason,
+                    name = name,
+                    appWebsites = decodeAppWebsites(fields.getOrNull(18))
                 )
             }
             .distinctBy { it.id }
-    }
-
-    private fun List<Rule>.withoutEnabledEarnRewardConflicts(): List<Rule> {
-        val claimedRewardPackages = mutableSetOf<String>()
-        val claimedRewardDomains = mutableSetOf<String>()
-        return map { rule ->
-            if (!rule.enabled || rule.type != RuleType.EarnRewardTime) return@map rule
-            val conflicts = rule.blockedApps.any { it.packageName in claimedRewardPackages } ||
-                rule.normalizedBlockedDomains.any { domain ->
-                    claimedRewardDomains.any { claimed ->
-                        DomainMatcher.matches(claimed, domain) || DomainMatcher.matches(domain, claimed)
-                    }
-                }
-            rule.blockedApps.forEach { claimedRewardPackages += it.packageName }
-            claimedRewardDomains += rule.normalizedBlockedDomains
-            if (conflicts) rule.copy(enabled = false) else rule
-        }
     }
 
     private fun encodeField(value: String): String {

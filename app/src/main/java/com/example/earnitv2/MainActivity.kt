@@ -2,7 +2,6 @@ package com.kaleel.earnitv2
 
 import android.app.AppOpsManager
 import android.app.TimePickerDialog
-import android.app.usage.UsageStatsManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -10,7 +9,6 @@ import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
-import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -125,6 +123,7 @@ internal fun unavailableRequirementAppPackages(
 class MainActivity : ComponentActivity() {
     private val feedbackViewModel: FeedbackViewModel by viewModels()
     private var feedbackOpen by mutableStateOf(false)
+    private var cloudSyncOpen by mutableStateOf(false)
     private var feedbackCrashPrompt by mutableStateOf<CrashDiagnostics?>(null)
     private lateinit var feedbackPreferences: FeedbackPreferences
     private var shakeSettingError by mutableStateOf<String?>(null)
@@ -181,6 +180,9 @@ class MainActivity : ComponentActivity() {
     private var blockedPickerOriginalPackages by mutableStateOf<Set<String>?>(null)
     private var selectedBlockedDomains by mutableStateOf<List<String>>(emptyList())
     private var blockedPickerOriginalDomains by mutableStateOf<List<String>?>(null)
+    private var selectedAppWebsites by mutableStateOf<Map<String, String>>(emptyMap())
+    private var blockedPickerOriginalAppWebsites: Map<String, String>? = null
+    private var websitePrompt by mutableStateOf<WebsitePrompt?>(null)
     private var productiveSearch by mutableStateOf("")
     private var blockedSearch by mutableStateOf("")
     private var usageAccessGranted by mutableStateOf(false)
@@ -188,7 +190,6 @@ class MainActivity : ComponentActivity() {
     private var usageStatusMessage by mutableStateOf("")
     private var ruleStatusMessage by mutableStateOf("")
     private var accessibilityServiceEnabled by mutableStateOf(false)
-    private var manageRulesOpen by mutableStateOf(false)
     private var selectedRuleDetailId by mutableStateOf<String?>(null)
     private var settingsOpen by mutableStateOf(false)
     private var analyticsOpen by mutableStateOf(false)
@@ -315,7 +316,13 @@ class MainActivity : ComponentActivity() {
                     refreshDashboardState()
                 }
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    if (feedbackOpen) {
+                    if (cloudSyncOpen) {
+                        CloudSyncScreen(
+                            onBack = { cloudSyncOpen = false },
+                            onRulesChanged = ::refreshDashboardState,
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                    } else if (feedbackOpen) {
                         FeedbackScreen(
                             viewModel = feedbackViewModel,
                             strictModeEnabled = strictModeState.lifecycleState.isStrictModeProtecting(),
@@ -345,6 +352,7 @@ class MainActivity : ComponentActivity() {
                             selectedProductivePackages = selectedProductivePackages,
                             selectedBlockedPackages = selectedBlockedPackages,
                             selectedBlockedDomains = selectedBlockedDomains,
+                            selectedAppWebsites = selectedAppWebsites,
                             selectedRequirements = selectedRequirements,
                             requirementPickerOpen = requirementPickerOpen,
                             requirementSearch = requirementSearch,
@@ -369,7 +377,6 @@ class MainActivity : ComponentActivity() {
                             ruleStatusMessage = ruleStatusMessage,
                             accessibilityServiceEnabled = accessibilityServiceEnabled,
                             showDeveloperTools = isDebugBuild(),
-                            manageRulesOpen = manageRulesOpen,
                             pauseExpirations = pauseExpirations,
                             selectedRuleDetailId = selectedRuleDetailId,
                             settingsOpen = settingsOpen,
@@ -472,6 +479,7 @@ class MainActivity : ComponentActivity() {
                             shakeToReportEnabled = shakeEnabled,
                             shakeSettingError = shakeSettingError,
                             onOpenFeedback = { openFeedback(FeedbackEntrySource.SETTINGS) },
+                            onOpenCloudSync = { cloudSyncOpen = true },
                             onShakeToReportChange = {
                                 shakeSettingError = if (feedbackPreferences.setShakeEnabled(it)) {
                                     null
@@ -529,11 +537,11 @@ class MainActivity : ComponentActivity() {
                             onEditRule = ::startEditingRule,
                             onToggleRuleEnabled = ::toggleRuleEnabled,
                             onToggleDailyCommitment = ::toggleDailyCommitment,
+                            onTodosChanged = ::refreshDashboardState,
                             onPauseRuleFor = ::pauseRuleFor,
                             onResumeRule = ::resumeRule,
                             onPauseTimerTick = ::refreshDashboardState,
                             onDeleteRule = ::deleteRule,
-                            onToggleManageRules = { manageRulesOpen = !manageRulesOpen },
                             onOpenRuleDetail = ::openRuleDetail,
                             onBackFromRuleDetail = { selectedRuleDetailId = null },
                             onCancelEditingRule = ::exitBuilderFromFirstStage,
@@ -556,10 +564,11 @@ class MainActivity : ComponentActivity() {
                             onSelectRequirementApp = ::selectRequirementApp,
                             onSelectRequirementMinutes = { selectedRequirementMinutes = it },
                             onSaveRequirement = ::saveRequirement,
+                            onAddTodos = ::addTodoRequirement,
                             onEditRequirement = ::editRequirement,
                             onDeleteRequirement = ::deleteRequirement,
                             onToggleBlockedApp = ::toggleBlockedApp,
-                            onBlockedDomainsChange = { selectedBlockedDomains = it },
+                            onBlockedDomainsChange = ::changeBlockedDomains,
                             onSelectRatio = { selectedRatio = it },
                             onToggleActiveDay = ::toggleActiveDay,
                             onSelectActiveDays = { selectedActiveDays = it },
@@ -577,6 +586,9 @@ class MainActivity : ComponentActivity() {
                             onSaveRule = ::saveRule,
                             modifier = Modifier.padding(innerPadding)
                         )
+                        websitePrompt?.let { prompt ->
+                            WebsitePromptDialog(prompt = prompt, onAnswer = { include -> answerWebsitePrompt(prompt, include) })
+                        }
                         if (strictModeBlockedActionOpen) {
                             StrictModeProtectedActionDialog(
                                 message = strictModeActionMessage,
@@ -628,11 +640,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        BenjaminFranklinNotificationScheduler.rescheduleAccountabilityBlocks(this)
+        PlanTomorrowStore.moveTimeBlocksIn(this)
+        BenjaminFranklinNotificationScheduler.rescheduleTimeBlockEnds(this)
         deepWorkSession = DeepWorkStore.load(this)
         activityResumed = true
         settingsLaunchInProgress = false
         refreshDashboardState()
+        CloudSync.syncIfStale(this)
         reconcileOnboardingWithPermissions()
         if (analyticsOpen) loadAnalytics(forceRefresh = true)
         syncShakeController()
@@ -735,6 +749,9 @@ class MainActivity : ComponentActivity() {
     private fun openAnalytics() {
         analyticsRange = defaultAnalyticsRange()
         analyticsAppPackage = null
+        // Start from now: this screen can outlive the day, and its saved numbers are from the last visit.
+        analyticsSelectedDate = LocalDate.now()
+        analyticsCache.clear()
         analyticsOpen = true
         loadAnalytics()
     }
@@ -758,7 +775,6 @@ class MainActivity : ComponentActivity() {
         if (date.isAfter(LocalDate.now()) || date == analyticsSelectedDate) return
         analyticsSelectedDate = date
         analyticsAppPackage = null
-        if (analyticsRange != AnalyticsRange.Today) analyticsRange = AnalyticsRange.Today
         loadAnalytics()
     }
 
@@ -836,7 +852,8 @@ class MainActivity : ComponentActivity() {
             delayMillis = StrictModeStore.ACTIVATION_GRACE_MILLIS,
             deactivationWaitMillis = configuration.deactivationCountdownMillis.takeIf {
                 method in setOf(StrictModeProtectionMethod.Countdown, StrictModeProtectionMethod.Pin)
-            }
+            },
+            activeForMillis = configuration.timedDurationMillis.takeIf { configuration.durationType == StrictModeDurationType.Timed }
         )
         refreshStrictModeState()
     }
@@ -1086,15 +1103,13 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val usage = TodayUsage.read(this)
         ruleStates = savedRules.map { rule ->
-            val productiveSeconds = if (rule.enabled) getTodayActiveProductiveUsageSeconds(rule) else 0L
+            val productiveSeconds = if (rule.enabled) RewardLedger.activeProductiveUsageSecondsToday(this, usage, rule) else 0L
             val requirementProgress = if (rule.enabled && rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
-                RewardLedger.creditCompletionProgress(
-                    context = this,
-                    rule = rule,
-                    usageStatsManager = getSystemService(UsageStatsManager::class.java),
-                    includeTrackedHandoffs = true
-                )
+                RewardLedger.creditCompletionProgress(this, rule, usage)
+                // Show the same total the block decision uses: this phone plus other devices.
+                RewardLedger.completionProgress(this, rule)
             } else if (rule.type == EarnItRuleStore.RuleType.CompleteToUnlock) {
                 RewardLedger.completionProgress(this, rule)
             } else {
@@ -1134,7 +1149,6 @@ class MainActivity : ComponentActivity() {
         analyticsAppPackage = null
         selectedRuleDetailId = null
         builderStep = RuleBuilderStep.Earn
-        manageRulesOpen = false
         unavailableRuleType = null
         builderEntryContext = null
         builderReturnRuleDetailId = null
@@ -1166,7 +1180,6 @@ class MainActivity : ComponentActivity() {
         ruleTypeSelectionOpen = false
         unavailableRuleType = null
         builderStep = if (rule.type == EarnItRuleStore.RuleType.ScheduledBlock) RuleBuilderStep.Reward else RuleBuilderStep.Earn
-        manageRulesOpen = false
         editingRuleTemplate = rule
         builderEntryContext = entryContext
         builderReturnRuleDetailId = if (entryContext == RuleBuilderEntryContext.Edit) rule.id else null
@@ -1183,6 +1196,9 @@ class MainActivity : ComponentActivity() {
         }
         selectedBlockedPackages = rule.blockedApps.map { it.packageName }.toSet()
         selectedBlockedDomains = rule.normalizedBlockedDomains
+        selectedAppWebsites = rule.appWebsites
+        blockedPickerOriginalAppWebsites = null
+        websitePrompt = null
         selectedRequirements = rule.requirements
         requirementPickerOpen = false
         requirementSearch = ""
@@ -1191,6 +1207,7 @@ class MainActivity : ComponentActivity() {
         selectedRequirementMinutes = 10
         editingRequirementIndex = null
         selectedRatio = rule.rewardSecondsPerProductiveSecond
+        RuleBuilderDraft.name = rule.name
         selectedActiveDays = rule.activeDays
         selectedTimeWindows = rule.effectiveTimeWindows
         selectedStartMinute = selectedTimeWindows.first().startMinute
@@ -1248,6 +1265,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectProductiveApp(packageName: String) {
+        if (packageName in selectedProductivePackages) {
+            selectedAppWebsites = selectedAppWebsites - packageName
+        } else {
+            websitePrompt = WebsitePrompt.forCountedApp(packageName, appDisplayName(packageName))
+        }
         selectedProductivePackages = if (packageName in selectedProductivePackages) {
             selectedProductivePackages - packageName
         } else {
@@ -1272,7 +1294,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun useRequirementApp() {
-        if (selectedRequirementPackage == null) return
+        val packageName = selectedRequirementPackage ?: return
+        if (packageName != requirementPickerOriginalPackage) {
+            websitePrompt = WebsitePrompt.forCountedApp(packageName, appDisplayName(packageName))
+        }
         requirementPickerOpen = false
         requirementSearch = ""
         requirementPickerOriginalPackage = null
@@ -1307,6 +1332,11 @@ class MainActivity : ComponentActivity() {
         editingRequirementIndex = null
         requirementPickerOpen = false
         requirementSearch = ""
+    }
+
+    private fun addTodoRequirement() {
+        if (selectedRequirements.any { it.isTodos }) return
+        selectedRequirements = selectedRequirements + TodoRequirement.create()
     }
 
     private fun editRequirement(index: Int) {
@@ -1348,16 +1378,51 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleBlockedApp(packageName: String) {
-        selectedBlockedPackages = if (packageName in selectedBlockedPackages) {
-            selectedBlockedPackages - packageName
+        val name = appDisplayName(packageName)
+        if (packageName in selectedBlockedPackages) {
+            selectedBlockedPackages = selectedBlockedPackages - packageName
+            selectedAppWebsites = selectedAppWebsites - packageName
+            websitePrompt = WebsitePrompt.forUnblockedApp(packageName, name, selectedBlockedDomains, selectedBlockedPackages)
         } else {
-            selectedBlockedPackages + packageName
+            selectedBlockedPackages = selectedBlockedPackages + packageName
+            websitePrompt = WebsitePrompt.forBlockedApp(packageName, name, selectedBlockedDomains)
         }
     }
+
+    private fun changeBlockedDomains(domains: List<String>) {
+        selectedAppWebsites = AppWebsites.choicesAfterDomainEdit(
+            choices = selectedAppWebsites,
+            blockedPackages = selectedBlockedPackages,
+            before = selectedBlockedDomains,
+            after = domains
+        )
+        selectedBlockedDomains = domains
+    }
+
+    private fun answerWebsitePrompt(prompt: WebsitePrompt, confirmed: Boolean) {
+        websitePrompt = null
+        when (prompt.kind) {
+            WebsitePrompt.Kind.Count ->
+                selectedAppWebsites = selectedAppWebsites +
+                    (prompt.packageName to if (confirmed) prompt.website else AppWebsites.APP_ONLY)
+            WebsitePrompt.Kind.Block -> if (confirmed) {
+                changeBlockedDomains(addDomainToSelection(selectedBlockedDomains, prompt.website).domains)
+            } else {
+                selectedAppWebsites = selectedAppWebsites + (prompt.packageName to AppWebsites.APP_ONLY)
+            }
+            WebsitePrompt.Kind.StopBlocking -> if (confirmed) {
+                changeBlockedDomains(selectedBlockedDomains - prompt.website)
+            }
+        }
+    }
+
+    private fun appDisplayName(packageName: String): String =
+        launchableApps.firstOrNull { it.packageName == packageName }?.name ?: packageName
 
     private fun openBlockedPicker() {
         blockedPickerOriginalPackages = selectedBlockedPackages
         blockedPickerOriginalDomains = selectedBlockedDomains
+        blockedPickerOriginalAppWebsites = selectedAppWebsites
         blockedPickerOpen = true
         blockedSearch = ""
         refreshLaunchableApps()
@@ -1382,6 +1447,7 @@ class MainActivity : ComponentActivity() {
             applyChanges = false
         )
         selectedBlockedDomains = blockedPickerOriginalDomains ?: selectedBlockedDomains
+        selectedAppWebsites = blockedPickerOriginalAppWebsites ?: selectedAppWebsites
         blockedPickerOriginalPackages = null
         blockedPickerOriginalDomains = null
         blockedPickerOpen = false
@@ -1416,7 +1482,13 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleDailyCommitment(rule: EarnItRuleStore.Rule, enabled: Boolean) {
         if (rule.type != EarnItRuleStore.RuleType.CompleteToUnlock) return
-        EarnItRuleStore.saveRule(this, rule.copy(requiresDailyCommitment = enabled))
+        val updated = rule.copy(requiresDailyCommitment = enabled)
+        refreshStrictModeState()
+        if (!enabled && isRuleProtected(rule)) {
+            createProtectedAction(rule, StrictModeActionDescriptor.Update(rule.id, updated))
+            return
+        }
+        EarnItRuleStore.saveRule(this, updated)
         refreshDashboardState()
     }
 
@@ -1588,7 +1660,7 @@ class MainActivity : ComponentActivity() {
             { _, hourOfDay, minute -> onTimeSelected(hourOfDay * 60 + minute) },
             safeMinute / 60,
             safeMinute % 60,
-            DateFormat.is24HourFormat(this)
+            ClockTime.uses24Hour
         ).show()
     }
 
@@ -1629,7 +1701,19 @@ class MainActivity : ComponentActivity() {
             requirements = if (editingRule.type == EarnItRuleStore.RuleType.CompleteToUnlock) selectedRequirements else emptyList(),
             blockedDomains = selectedBlockedDomains,
             lastActivatedAtMillis = editingRule.lastActivatedAtMillis,
-            inactiveReason = editingRule.inactiveReason
+            inactiveReason = editingRule.inactiveReason,
+            requiresDailyCommitment = editingRule.requiresDailyCommitment,
+            name = RuleBuilderDraft.name.trim().take(EarnItRuleStore.MAX_RULE_NAME_LENGTH),
+            appWebsites = AppWebsites.choicesForRule(
+                choices = selectedAppWebsites,
+                countedPackages = when (editingRule.type) {
+                    EarnItRuleStore.RuleType.EarnRewardTime -> productiveApps.map { it.packageName }.toSet()
+                    EarnItRuleStore.RuleType.CompleteToUnlock -> selectedRequirements.map { it.app.packageName }.toSet()
+                    EarnItRuleStore.RuleType.ScheduledBlock -> emptySet()
+                },
+                blockedPackages = blockedApps.map { it.packageName }.toSet(),
+                blockedDomains = selectedBlockedDomains
+            )
         )
         if (builderEntryContext == RuleBuilderEntryContext.Edit && isRuleProtected(editingRule)) {
             val comparison = RuleRestrictionPolicy.compare(editingRule, rule)
@@ -1679,11 +1763,6 @@ class MainActivity : ComponentActivity() {
             packageName
         )
         return mode == AppOpsManager.MODE_ALLOWED
-    }
-
-    private fun getTodayActiveProductiveUsageSeconds(rule: EarnItRuleStore.Rule): Long {
-        val usageStatsManager = getSystemService(UsageStatsManager::class.java)
-        return RewardLedger.activeProductiveUsageSecondsToday(this, usageStatsManager, rule)
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -1838,7 +1917,8 @@ private fun GlobalStrictModeConfiguration.toLegacyStrictModeState(): StrictModeS
         activationGraceEndsAtMillis = activeFromMillis,
         activatedAtMillis = activeFromMillis?.takeIf { lifecycle != RuleStrictModeLifecycle.PendingActivation },
         deactivationStartedAtMillis = deactivationStartedAtMillis,
-        deactivationAvailableAtMillis = deactivationAvailableAtMillis
+        deactivationAvailableAtMillis = deactivationAvailableAtMillis,
+        expiresAtMillis = endsAtMillis
     )
 }
 
@@ -1881,7 +1961,6 @@ internal fun Dashboard(
     ruleStatusMessage: String,
     accessibilityServiceEnabled: Boolean,
     showDeveloperTools: Boolean,
-    manageRulesOpen: Boolean,
     pauseExpirations: Map<String, Long>,
     strictModeOpen: Boolean,
     strictModeState: StrictModeState,
@@ -1943,6 +2022,7 @@ internal fun Dashboard(
     shakeToReportEnabled: Boolean,
     shakeSettingError: String?,
     onOpenFeedback: () -> Unit,
+    onOpenCloudSync: () -> Unit = {},
     onShakeToReportChange: (Boolean) -> Unit,
     onDebugShakeFeedback: () -> Unit,
     onClearDebugFeedback: () -> Unit,
@@ -1972,11 +2052,11 @@ internal fun Dashboard(
     onEditRule: (EarnItRuleStore.Rule) -> Unit,
     onToggleRuleEnabled: (EarnItRuleStore.Rule) -> Unit,
     onToggleDailyCommitment: (EarnItRuleStore.Rule, Boolean) -> Unit,
+    onTodosChanged: () -> Unit,
     onPauseRuleFor: (EarnItRuleStore.Rule, Long, String?) -> Unit,
     onResumeRule: (EarnItRuleStore.Rule) -> Unit,
     onPauseTimerTick: () -> Unit,
     onDeleteRule: (EarnItRuleStore.Rule) -> Unit,
-    onToggleManageRules: () -> Unit,
     onOpenRuleDetail: (String) -> Unit,
     onBackFromRuleDetail: () -> Unit,
     onCancelEditingRule: () -> Unit,
@@ -1996,6 +2076,7 @@ internal fun Dashboard(
     onSelectRequirementApp: (String) -> Unit,
     onSelectRequirementMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit,
     onToggleBlockedApp: (String) -> Unit,
@@ -2016,6 +2097,7 @@ internal fun Dashboard(
     onSaveRule: () -> Unit,
     selectedBlockedDomains: List<String> = emptyList(),
     onBlockedDomainsChange: (List<String>) -> Unit = {},
+    selectedAppWebsites: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(pauseExpirations) {
@@ -2165,6 +2247,7 @@ internal fun Dashboard(
                 shakeToReportEnabled = shakeToReportEnabled,
                 shakeSettingError = shakeSettingError,
                 onOpenFeedback = onOpenFeedback,
+                onOpenCloudSync = onOpenCloudSync,
                 onShakeToReportChange = onShakeToReportChange,
                 onDebugShakeFeedback = onDebugShakeFeedback,
                 onClearDebugFeedback = onClearDebugFeedback,
@@ -2187,6 +2270,7 @@ internal fun Dashboard(
                 onPauseRuleFor = onPauseRuleFor,
                 onResumeRule = onResumeRule,
                 onToggleDailyCommitment = onToggleDailyCommitment,
+                onTodosChanged = onTodosChanged,
                 isProtectedByStrictMode = StrictModePolicy.isRuleProtected(
                     strictModeState = globalStrictModeConfiguration?.toLegacyStrictModeState()
                         ?: StrictModeState(),
@@ -2206,7 +2290,6 @@ internal fun Dashboard(
             EarnItHome(
                 rules = homeRules,
                 permissionState = permissionState,
-                manageRulesOpen = manageRulesOpen,
                 deepWorkActive = deepWorkSession.phase != DeepWorkPhase.Inactive,
                 deepWorkPremium = featurePolicy.canUse(PremiumFeature.DeepWork),
                 onOpenDeepWork = onOpenDeepWork,
@@ -2216,15 +2299,11 @@ internal fun Dashboard(
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onContinueSetup = onContinueSetup,
                 onOpenSettings = onOpenSettings,
-                onToggleManageRules = onToggleManageRules,
                 onOpenRuleDetail = onOpenRuleDetail,
-                onEditRule = onEditRule,
-                onToggleRuleEnabled = onToggleRuleEnabled,
-                onDeleteRule = onDeleteRule,
                 modifier = modifier
             )
             if (deepWorkSetupOpen) {
-                val linked = DeepWorkStore.linkedRuleId(androidx.compose.ui.platform.LocalContext.current)?.let { id -> ruleStates.firstOrNull { it.rule.id == id }?.rule }
+                val linked = deepWorkEarningRule(ruleStates.map { it.rule }, DeepWorkStore.linkedRuleId(androidx.compose.ui.platform.LocalContext.current))
                 DeepWorkSetupSheet(linked, apps, onDismissDeepWorkSetup, onStartDeepWork)
             }
         }
@@ -2294,6 +2373,7 @@ internal fun Dashboard(
                 selectedProductivePackages = selectedProductivePackages,
                 selectedBlockedPackages = selectedBlockedPackages,
                 selectedBlockedDomains = selectedBlockedDomains,
+                selectedAppWebsites = selectedAppWebsites,
                 selectedRequirements = selectedRequirements,
                 selectedRequirementPackage = selectedRequirementPackage,
                 selectedRequirementMinutes = selectedRequirementMinutes,
@@ -2313,6 +2393,7 @@ internal fun Dashboard(
                 onCloseRequirementPicker = onCloseRequirementPicker,
                 onSelectRequirementMinutes = onSelectRequirementMinutes,
                 onSaveRequirement = onSaveRequirement,
+                onAddTodos = onAddTodos,
                 onEditRequirement = onEditRequirement,
                 onDeleteRequirement = onDeleteRequirement,
                 onSelectRatio = onSelectRatio,
@@ -2403,6 +2484,7 @@ private fun RuleEditor(
     onCloseRequirementPicker: () -> Unit,
     onSelectRequirementMinutes: (Int) -> Unit,
     onSaveRequirement: () -> Unit,
+    onAddTodos: () -> Unit,
     onEditRequirement: (Int) -> Unit,
     onDeleteRequirement: (Int) -> Unit,
     onSelectRatio: (Int) -> Unit,
@@ -2421,7 +2503,8 @@ private fun RuleEditor(
     onBuilderStepChange: (RuleBuilderStep) -> Unit,
     onSaveRule: () -> Unit,
     onCancel: () -> Unit,
-    selectedBlockedDomains: List<String> = emptyList()
+    selectedBlockedDomains: List<String> = emptyList(),
+    selectedAppWebsites: Map<String, String> = emptyMap()
 ) {
     EarnItRuleBuilder(
         rule = rule,
@@ -2430,6 +2513,7 @@ private fun RuleEditor(
         selectedProductivePackages = selectedProductivePackages,
         selectedBlockedPackages = selectedBlockedPackages,
         selectedBlockedDomains = selectedBlockedDomains,
+        selectedAppWebsites = selectedAppWebsites,
         selectedRequirements = selectedRequirements,
         selectedRequirementPackage = selectedRequirementPackage,
         selectedRequirementMinutes = selectedRequirementMinutes,
@@ -2451,6 +2535,7 @@ private fun RuleEditor(
         onCloseRequirementPicker = onCloseRequirementPicker,
         onSelectRequirementMinutes = onSelectRequirementMinutes,
         onSaveRequirement = onSaveRequirement,
+        onAddTodos = onAddTodos,
         onEditRequirement = onEditRequirement,
         onDeleteRequirement = onDeleteRequirement,
         onSelectRatio = onSelectRatio,
@@ -2681,7 +2766,6 @@ fun DashboardPreview() {
             ruleStatusMessage = "1 rule saved. Enabled.",
             accessibilityServiceEnabled = true,
             showDeveloperTools = true,
-            manageRulesOpen = false,
             pauseExpirations = emptyMap(),
             strictModeOpen = false,
             strictModeState = StrictModeState(),
@@ -2772,11 +2856,11 @@ fun DashboardPreview() {
             onEditRule = {},
             onToggleRuleEnabled = {},
             onToggleDailyCommitment = { _, _ -> },
+            onTodosChanged = {},
             onPauseRuleFor = { _, _, _ -> },
             onResumeRule = {},
             onPauseTimerTick = {},
             onDeleteRule = {},
-            onToggleManageRules = {},
             onOpenRuleDetail = {},
             onBackFromRuleDetail = {},
             onCancelEditingRule = {},
@@ -2796,6 +2880,7 @@ fun DashboardPreview() {
             onSelectRequirementApp = {},
             onSelectRequirementMinutes = {},
             onSaveRequirement = {},
+            onAddTodos = {},
             onEditRequirement = {},
             onDeleteRequirement = {},
             onToggleBlockedApp = {},

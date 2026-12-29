@@ -1,6 +1,7 @@
 package com.kaleel.earnitv2
 
 import android.content.Context
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -24,7 +25,7 @@ data class BfReminderPreferences(
     val morningEnabled: Boolean = false,
     val morningHour: Int = 8,
     val morningMinute: Int = 0,
-    val eveningEnabled: Boolean = false,
+    val eveningEnabled: Boolean = true,
     val eveningHour: Int = 20,
     val eveningMinute: Int = 0
 )
@@ -76,11 +77,60 @@ data class BlockTemplate(
     val focusProtectionEnabled: Boolean = false
 )
 
+/**
+ * When to ask about this commitment: at the check-in time, or, for one made after it, once its
+ * estimated time has passed (by 23:45 at the latest, so it is still asked that night).
+ * Null when it was made too late in the day to ask about.
+ */
+internal fun eveningCheckInAt(
+    commitment: DailyCommitment,
+    preferences: BfReminderPreferences,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): LocalDateTime? {
+    val checkIn = commitment.date.atTime(preferences.eveningHour, preferences.eveningMinute)
+    val created = Instant.ofEpochMilli(commitment.createdAtMillis).atZone(zoneId).toLocalDateTime()
+    if (created.isBefore(checkIn)) return checkIn
+    val latest = commitment.date.atTime(23, 45)
+    if (!created.isBefore(latest)) return null
+    return minOf(created.plusMinutes(commitment.estimatedMinutes.toLong()), latest)
+}
+
+internal fun isEveningCheckInDue(
+    commitment: DailyCommitment,
+    preferences: BfReminderPreferences,
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): Boolean {
+    if (!preferences.eveningEnabled || commitment.completionStatus != CompletionStatus.Pending) return false
+    if (commitment.date != now.toLocalDate()) return false
+    val askAt = eveningCheckInAt(commitment, preferences, zoneId) ?: return false
+    return !now.isBefore(askAt)
+}
+
+/** The next evening alarm: later tonight if there is still something to ask about, else the next check-in time. */
+internal fun nextEveningCheckIn(
+    today: DailyCommitment?,
+    preferences: BfReminderPreferences,
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): LocalDateTime {
+    val tonight = today?.takeIf { it.completionStatus == CompletionStatus.Pending }
+        ?.let { eveningCheckInAt(it, preferences, zoneId) }
+    if (tonight != null && tonight.isAfter(now)) return tonight
+    val checkIn = now.toLocalDate().atTime(preferences.eveningHour, preferences.eveningMinute)
+    return if (checkIn.isAfter(now)) checkIn else checkIn.plusDays(1)
+}
+
 object BenjaminFranklinStore {
     private const val PREFS = "benjamin_franklin_mode"
     private const val PREFIX = "commitment_"
+    /** Chrome doesn't ask for an estimate; used for tonight's check-in when one is missing. */
+    private const val DEFAULT_SYNCED_MINUTES = 30
     private const val TIME_BLOCK_PREFIX = "time_blocks_"
     private const val BLOCK_TEMPLATES_KEY = "block_templates"
+    // Replaces "reminder_evening_enabled", which was stored as false for anyone who had only changed
+    // the morning reminder, so it can't tell "turned off" from "never chosen".
+    private const val EVENING_CHECK_IN_ENABLED_KEY = "evening_check_in_enabled"
     private const val SEPARATOR = "\u001F"
     private const val RECORD_SEPARATOR = "\u001E"
 
@@ -304,15 +354,73 @@ object BenjaminFranklinStore {
             createdAtMillis = System.currentTimeMillis()
         )
         save(context, record)
+        val reminders = getReminderPreferences(context)
+        if (reminders.eveningEnabled) BenjaminFranklinNotificationScheduler.scheduleEvening(context, reminders)
+        CloudSync.commitmentChanged(context)
     }
 
-    fun reviewToday(context: Context, completed: Boolean, reflection: String?) {
-        val current = today(context) ?: return
+    /** Today's commitment when the evening check-in is on, its time has passed, and it is unanswered. */
+    fun checkInDue(context: Context, now: LocalDateTime = LocalDateTime.now()): DailyCommitment? =
+        get(context, now.toLocalDate())
+            ?.takeIf { isEveningCheckInDue(it, getReminderPreferences(context), now) }
+
+    fun reviewToday(context: Context, completed: Boolean, reflection: String?) =
+        review(context, LocalDate.now(), completed, reflection)
+
+    /** Takes the date so a check-in answered after midnight is saved to the day it asked about. */
+    fun review(context: Context, date: LocalDate, completed: Boolean, reflection: String?) {
+        val current = get(context, date) ?: return
+        BenjaminFranklinReceiver.cancelEveningNotification(context)
         save(context, current.copy(
             completionStatus = if (completed) CompletionStatus.Completed else CompletionStatus.Missed,
             reflection = reflection?.trim()?.takeIf { it.isNotBlank() },
             completedAtMillis = System.currentTimeMillis()
         ))
+        CloudSync.commitmentChanged(context)
+    }
+
+    /** This day's commitment in the shape every device syncs, or null when there is none. */
+    internal fun syncedCommitment(context: Context, date: LocalDate): SyncedCommitment? {
+        val c = get(context, date) ?: return null
+        val answered = c.completionStatus == CompletionStatus.Completed || c.completionStatus == CompletionStatus.Missed
+        return SyncedCommitment(
+            text = c.commitment,
+            minutes = c.estimatedMinutes,
+            importance = c.importance,
+            status = when (c.completionStatus) {
+                CompletionStatus.Completed -> CommitmentSync.DONE
+                CompletionStatus.Missed -> CommitmentSync.MISSED
+                CompletionStatus.Pending, CompletionStatus.NotReviewed -> CommitmentSync.PENDING
+            },
+            reflection = c.reflection,
+            createdAtMillis = c.createdAtMillis,
+            answeredAtMillis = if (answered) c.completedAtMillis ?: c.createdAtMillis else null
+        )
+    }
+
+    /** Stores a commitment that another device wrote, and keeps tonight's check-in alarm in step. */
+    internal fun applySyncedCommitment(context: Context, date: LocalDate, synced: SyncedCommitment) {
+        save(context, DailyCommitment(
+            date = date,
+            commitment = synced.text,
+            estimatedMinutes = synced.minutes ?: DEFAULT_SYNCED_MINUTES,
+            importance = synced.importance,
+            completionStatus = when (synced.status) {
+                CommitmentSync.DONE -> CompletionStatus.Completed
+                CommitmentSync.MISSED -> CompletionStatus.Missed
+                else -> CompletionStatus.Pending
+            },
+            reflection = synced.reflection,
+            createdAtMillis = synced.createdAtMillis,
+            completedAtMillis = synced.answeredAtMillis
+        ))
+        if (date != LocalDate.now()) return
+        if (synced.answered) {
+            BenjaminFranklinReceiver.cancelEveningNotification(context)
+        } else {
+            val reminders = getReminderPreferences(context)
+            if (reminders.eveningEnabled) BenjaminFranklinNotificationScheduler.scheduleEvening(context, reminders)
+        }
     }
 
     fun getReminderPreferences(context: Context): BfReminderPreferences {
@@ -321,7 +429,7 @@ object BenjaminFranklinStore {
             morningEnabled = prefs.getBoolean("reminder_morning_enabled", false),
             morningHour = prefs.getInt("reminder_morning_hour", 8),
             morningMinute = prefs.getInt("reminder_morning_minute", 0),
-            eveningEnabled = prefs.getBoolean("reminder_evening_enabled", false),
+            eveningEnabled = prefs.getBoolean(EVENING_CHECK_IN_ENABLED_KEY, true),
             eveningHour = prefs.getInt("reminder_evening_hour", 20),
             eveningMinute = prefs.getInt("reminder_evening_minute", 0)
         )
@@ -332,7 +440,7 @@ object BenjaminFranklinStore {
             .putBoolean("reminder_morning_enabled", prefs.morningEnabled)
             .putInt("reminder_morning_hour", prefs.morningHour)
             .putInt("reminder_morning_minute", prefs.morningMinute)
-            .putBoolean("reminder_evening_enabled", prefs.eveningEnabled)
+            .putBoolean(EVENING_CHECK_IN_ENABLED_KEY, prefs.eveningEnabled)
             .putInt("reminder_evening_hour", prefs.eveningHour)
             .putInt("reminder_evening_minute", prefs.eveningMinute)
             .apply()

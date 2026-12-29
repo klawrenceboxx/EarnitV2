@@ -90,7 +90,7 @@ fun EarnItOnboarding(
             )
             OnboardingStep.BlockingRationale -> PermissionRationaleStep(
                 title = "Allow app blocking",
-                body = "EarnIt uses Accessibility access to detect when a Reward App opens and show the blocked screen when your Rule applies.",
+                body = "EarnIt uses Accessibility access to see which app is in front and, in Chrome, the address of the website you are on. It uses this only to show the blocked screen and count your time when your Rules apply. It keeps no history of the sites you visit.",
                 missingBody = "EarnIt cannot block Reward Apps until you allow Accessibility access.",
                 isAllowed = permissions.appBlockingAllowed,
                 onOpenSettings = onOpenAccessibilitySettings,

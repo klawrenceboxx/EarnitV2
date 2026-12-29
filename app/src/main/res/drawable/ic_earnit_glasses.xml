@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EarnIt glasses logo: two clock lenses joined by a bridge, filled with the brand peach. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="50dp"
+    android:viewportWidth="240"
+    android:viewportHeight="100">
+    <!-- bridge -->
+    <path
+        android:pathData="M98,44 Q120,28 142,44"
+        android:strokeColor="#FFF2BBA5"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- lenses -->
+    <path
+        android:fillColor="#FFF2BBA5"
+        android:pathData="M60,50m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+    <path
+        android:fillColor="#FFF2BBA5"
+        android:pathData="M180,50m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+    <!-- hour marks -->
+    <path
+        android:strokeColor="#FF171310"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M60,18L60,24M60,76L60,82M28,50L34,50M86,50L92,50M180,18L180,24M180,76L180,82M148,50L154,50M206,50L212,50" />
+    <!-- left clock: 2 o'clock -->
+    <path
+        android:strokeColor="#FF171310"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M60,50L60,30M60,50L74,42" />
+    <path
+        android:fillColor="#FF171310"
+        android:pathData="M60,50m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <!-- right clock: tick -->
+    <path
+        android:strokeColor="#FF171310"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M168,41L180,50L197,33" />
+    <path
+        android:fillColor="#FF171310"
+        android:pathData="M180,50m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>
