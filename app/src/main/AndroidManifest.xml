@@ -130,6 +130,22 @@
             android:name=".DeepWorkEndReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".DeepWorkActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".DeepWorkWidget"
+            android:exported="true"
+            android:label="@string/deep_work_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/deep_work_widget_info" />
+        </receiver>
+
         <!-- The launcher binds the widget through the system, so its receiver must be exported. -->
         <receiver
             android:name=".PlanWidget"

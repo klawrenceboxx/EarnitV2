@@ -281,6 +281,7 @@ object PlanTomorrowStore {
         // Planning today leaves the reminder for tomorrow's plan alone.
         if (date == PlanTomorrow.planningDay(overdue, now)) PlanTomorrowReminder.cancelNotification(context)
         PlanTomorrowReminder.reschedule(context)
+        DeepWorkStartPrompt.reschedule(context)
         PlanWidget.refresh(context)
         return true
     }

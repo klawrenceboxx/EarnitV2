@@ -170,7 +170,10 @@ object DeepWorkStore {
         linkedRuleId = earningRule(context)?.id,
         sessionId = java.util.UUID.randomUUID().toString(),
         plannedBlockId = plannedBlockId
-    ).also { save(context, it) }
+    ).also {
+        DeepWorkBreaks.clear(context)
+        save(context, it)
+    }
 
     fun activate(context: Context, session: DeepWorkSession): DeepWorkSession {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -191,6 +194,8 @@ object DeepWorkStore {
         ).also {
             save(context, it)
             DeepWorkEndScheduler.schedule(context, it)
+            DeepWorkNotifications.showRunning(context, it)
+            DeepWorkWidget.refresh(context)
         }
     }
 
@@ -212,6 +217,8 @@ object DeepWorkStore {
         val session = load(context)
         val rebased = deepWorkAfterReboot(session, SystemClock.elapsedRealtime(), System.currentTimeMillis())
         if (rebased != session) save(context, rebased)
+        // A break counts on the clock that just restarted.
+        DeepWorkBreaks.clear(context)
     }
 
     fun continueOpenEnded(
@@ -224,7 +231,11 @@ object DeepWorkStore {
         baseElapsedSeconds = elapsedSeconds,
         startedElapsedRealtime = SystemClock.elapsedRealtime(),
         startedWallClock = System.currentTimeMillis()
-    ).also { save(context, it) }
+    ).also {
+        save(context, it)
+        DeepWorkNotifications.cancelRunning(context)
+        DeepWorkWidget.refresh(context)
+    }
 
     @Synchronized
     fun finish(context: Context, session: DeepWorkSession, elapsedSeconds: Long): Long {
@@ -244,13 +255,19 @@ object DeepWorkStore {
         if (manager.isNotificationPolicyAccessGranted && session.previousInterruptionFilter != null) {
             manager.setInterruptionFilter(session.previousInterruptionFilter)
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // The open app and the alarm can both finish the same session; only the first starts a break.
+        val earnsBreak = prefs.getString("last_completed_session_id", null) != session.sessionId &&
+            deepWorkEarnsBreak(session, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        prefs.edit()
             .putString("last_completed_session_id", session.sessionId)
             .putLong("last_completed_elapsed", eligibleSeconds)
             .putLong("last_completed_at", System.currentTimeMillis())
             .apply()
         save(context, DeepWorkSession())
         DeepWorkEndScheduler.cancel(context)
+        DeepWorkNotifications.cancelRunning(context)
+        if (earnsBreak) DeepWorkBreaks.start(context) else DeepWorkWidget.refresh(context)
         return creditedSeconds
     }
 }

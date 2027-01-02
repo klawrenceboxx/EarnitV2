@@ -19,6 +19,7 @@ object BenjaminFranklinNotificationScheduler {
         if (prefs.eveningEnabled) scheduleEvening(context, prefs) else cancelEvening(context)
         rescheduleTimeBlockEnds(context)
         PlanTomorrowReminder.reschedule(context)
+        DeepWorkStartPrompt.reschedule(context)
     }
 
     fun scheduleMorning(context: Context, prefs: BfReminderPreferences) {

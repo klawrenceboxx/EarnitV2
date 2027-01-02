@@ -5,6 +5,11 @@ import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
+import android.content.pm.PackageManager
+import android.content.SharedPreferences
+import android.content.Context
+import android.Manifest
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.provider.Settings
@@ -210,7 +215,10 @@ class MainActivity : ComponentActivity() {
     private var onboardingStep by mutableStateOf(OnboardingStep.Value)
     private var builderStep by mutableStateOf(RuleBuilderStep.Earn)
     private var deepWorkSession by mutableStateOf(DeepWorkSession())
+    private var deepWorkBreak by mutableStateOf<DeepWorkBreak?>(null)
     private var deepWorkSetupOpen by mutableStateOf(false)
+    /** A notification or the widget can start or end a session while this screen is open. */
+    private val deepWorkListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> loadDeepWork() }
     private lateinit var entitlementRepository: SharedPreferencesEntitlementRepository
     private lateinit var purchaseProvider: LocalPurchaseProvider
     private val subscriptionConfig = SubscriptionConfig.Placeholder
@@ -396,6 +404,9 @@ class MainActivity : ComponentActivity() {
                             ruleTypeSelectionOpen = ruleTypeSelectionOpen,
                             unavailableRuleType = unavailableRuleType,
                             deepWorkSession = deepWorkSession,
+                            deepWorkBreak = deepWorkBreak,
+                            onStartNextDeepWork = { startDeepWork(DeepWorkBreak.NEXT_BLOCK_SECONDS) },
+                            onEndDeepWorkBreak = { DeepWorkBreaks.clear(this) },
                             deepWorkSetupOpen = deepWorkSetupOpen,
                             entitlementState = entitlementState,
                             featurePolicy = featurePolicy,
@@ -418,27 +429,9 @@ class MainActivity : ComponentActivity() {
                             premiumSimulatorOpen = premiumSimulatorOpen,
                             onOpenPremiumSimulator = { premiumSimulatorOpen = true },
                             onClosePremiumSimulator = { premiumSimulatorOpen = false },
-                            onOpenDeepWork = {
-                                if (PremiumSessionPolicy.canStartDeepWork(featurePolicy)) {
-                                    if (deepWorkSession.phase == DeepWorkPhase.Inactive) deepWorkSetupOpen = true
-                                } else {
-                                    openProGate(PremiumEntryPoint.DeepWork)
-                                }
-                            },
+                            onOpenDeepWork = ::openDeepWorkSetup,
                             onDismissDeepWorkSetup = { deepWorkSetupOpen = false },
-                            onStartDeepWork = { goal ->
-                                if (PremiumSessionPolicy.canStartDeepWork(featurePolicy)) {
-                                    deepWorkSetupOpen = false
-                                    deepWorkSession = DeepWorkStore.begin(this, goal)
-                                    PostHog.capture(
-                                        "deep_work_started",
-                                        properties = mapOf("has_goal" to (goal != null))
-                                    )
-                                } else {
-                                    deepWorkSetupOpen = false
-                                    openProGate(PremiumEntryPoint.DeepWork)
-                                }
-                            },
+                            onStartDeepWork = ::startDeepWork,
                             onActivateDeepWork = { deepWorkSession = DeepWorkStore.activate(this, deepWorkSession) },
                             onContinueDeepWork = { elapsed -> deepWorkSession = DeepWorkStore.continueOpenEnded(this, deepWorkSession, elapsed) },
                             onFinishDeepWork = { elapsed ->
@@ -456,7 +449,7 @@ class MainActivity : ComponentActivity() {
                                         "linked_to_rule" to (completedSession.linkedRuleId != null)
                                     )
                                 )
-                                deepWorkSession = DeepWorkSession()
+                                loadDeepWork()
                                 refreshDashboardState()
                             },
                             onOpenUsageAccessSettings = ::openUsageAccessSettings,
@@ -638,11 +631,42 @@ class MainActivity : ComponentActivity() {
 
     }
 
+    private fun loadDeepWork() {
+        deepWorkSession = DeepWorkStore.load(this)
+        deepWorkBreak = DeepWorkBreaks.current(this)
+        if (deepWorkSession.phase != DeepWorkPhase.Inactive) deepWorkSetupOpen = false
+    }
+
+    private fun openDeepWorkSetup() {
+        if (PremiumSessionPolicy.canStartDeepWork(FeatureAccessPolicy(entitlementRepository.state.value))) {
+            if (deepWorkSession.phase == DeepWorkPhase.Inactive) deepWorkSetupOpen = true
+        } else {
+            openProGate(PremiumEntryPoint.DeepWork)
+        }
+    }
+
+    private fun startDeepWork(goal: Long?) {
+        deepWorkSetupOpen = false
+        if (!PremiumSessionPolicy.canStartDeepWork(FeatureAccessPolicy(entitlementRepository.state.value))) {
+            openProGate(PremiumEntryPoint.DeepWork)
+            return
+        }
+        deepWorkSession = DeepWorkStore.begin(this, goal)
+        PostHog.capture("deep_work_started", properties = mapOf("has_goal" to (goal != null)))
+        // The chime at the end is a notification.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+    }
+
     override fun onResume() {
         super.onResume()
         PlanTomorrowStore.moveTimeBlocksIn(this)
         BenjaminFranklinNotificationScheduler.rescheduleTimeBlockEnds(this)
-        deepWorkSession = DeepWorkStore.load(this)
+        // A force stop drops every alarm.
+        DeepWorkStartPrompt.reschedule(this)
+        loadDeepWork()
+        getSharedPreferences("deep_work", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(deepWorkListener)
         activityResumed = true
         settingsLaunchInProgress = false
         refreshDashboardState()
@@ -654,6 +678,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         activityResumed = false
+        getSharedPreferences("deep_work", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(deepWorkListener)
         if (::shakeController.isInitialized) shakeController.unregister()
         super.onPause()
     }
@@ -714,9 +739,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNavigationIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_DEEP_WORK)?.let { request ->
+            intent.removeExtra(EXTRA_DEEP_WORK)
+            if (!onboardingActive) openDeepWork(chooseLength = request == DEEP_WORK_LENGTH)
+            return
+        }
         val requestedRuleId = intent?.getStringExtra(EXTRA_OPEN_RULE_DETAIL_ID)?.takeIf { it.isNotBlank() } ?: return
         intent.removeExtra(EXTRA_OPEN_RULE_DETAIL_ID)
         openRuleDetail(requestedRuleId)
+    }
+
+    /** From the widget or a notification: the timer if something is running, and the choices only when asked for. */
+    private fun openDeepWork(chooseLength: Boolean) {
+        loadDeepWork()
+        settingsOpen = false
+        strictModeOpen = false
+        ruleTypeSelectionOpen = false
+        selectedRuleDetailId = null
+        analyticsOpen = false
+        val allowed = PremiumSessionPolicy.canStartDeepWork(FeatureAccessPolicy(entitlementRepository.state.value))
+        if (chooseLength || !allowed) openDeepWorkSetup()
     }
 
     private fun openRuleDetail(ruleId: String) {
@@ -1892,6 +1934,14 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXTRA_DEEP_WORK = "com.kaleel.earnitv2.extra.DEEP_WORK"
+        private const val DEEP_WORK_LENGTH = "length"
+
+        fun deepWorkIntent(context: Context, chooseLength: Boolean = false): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_DEEP_WORK, if (chooseLength) DEEP_WORK_LENGTH else "open")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
         internal const val EXTRA_OPEN_RULE_DETAIL_ID = "com.kaleel.earnitv2.extra.OPEN_RULE_DETAIL_ID"
         private const val APP_LIST_REFRESH_INTERVAL_MS = 60_000L
         private const val STATE_ANALYTICS_DATE = "analytics_selected_date"
@@ -1981,6 +2031,9 @@ internal fun Dashboard(
     ruleTypeSelectionOpen: Boolean,
     unavailableRuleType: RuleTypeOption?,
     deepWorkSession: DeepWorkSession,
+    deepWorkBreak: DeepWorkBreak? = null,
+    onStartNextDeepWork: () -> Unit = {},
+    onEndDeepWorkBreak: () -> Unit = {},
     deepWorkSetupOpen: Boolean,
     entitlementState: EntitlementState,
     featurePolicy: FeatureAccessPolicy,
@@ -2157,6 +2210,8 @@ internal fun Dashboard(
             )
         } else if (deepWorkSession.phase != DeepWorkPhase.Inactive) {
             DeepWorkScreen(deepWorkSession, onActivateDeepWork, onContinueDeepWork, onFinishDeepWork)
+        } else if (deepWorkBreak != null) {
+            DeepWorkBreakScreen(deepWorkBreak, onStartNext = onStartNextDeepWork, onDone = onEndDeepWorkBreak, modifier = modifier)
         } else if (ruleTypeSelectionOpen) {
             EarnItRuleTypeSelection(
                 onBack = onBackFromRuleTypeSelection,

@@ -59,6 +59,7 @@ class MainApplication : Application() {
             enableVibration(true)
         }
         manager.createNotificationChannel(accountabilityChannel)
+        DeepWorkNotifications.createChannels(this)
     }
 
     private fun requirePostHogConfiguration(variableName: String) {

@@ -10,8 +10,10 @@ class BenjaminFranklinSystemReceiver : BroadcastReceiver() {
         if (intent.action in SUPPORTED_ACTIONS) {
             if (intent.action == Intent.ACTION_BOOT_COMPLETED) DeepWorkStore.onReboot(context)
             DeepWorkEndScheduler.finishOrReschedule(context)
+            DeepWorkNotifications.showRunning(context, DeepWorkStore.load(context))
             BenjaminFranklinNotificationScheduler.rescheduleAll(context)
             PlanWidget.refresh(context)
+            DeepWorkWidget.refresh(context)
         }
     }
 

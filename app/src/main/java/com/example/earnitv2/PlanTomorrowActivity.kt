@@ -1,7 +1,10 @@
 package com.kaleel.earnitv2
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -166,8 +169,16 @@ class PlanTomorrowActivity : ComponentActivity() {
             readClock(LocalDateTime.now())
             return
         }
+        askForNotifications()
         openedSomethingAgain = wasLocking && PlanTomorrowStore.lockingPlan(this) == null
         step = Step.Saved
+    }
+
+    /** Planned Deep Work asks to start with a notification. */
+    private fun askForNotifications() {
+        if (PlannedDeepWork.blocks(plan).isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
     private fun leave() {

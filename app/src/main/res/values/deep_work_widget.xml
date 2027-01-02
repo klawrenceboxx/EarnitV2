@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="deep_work_widget_button">#FFFFA69E</color>
+    <color name="deep_work_widget_on_button">#FF171310</color>
+    <color name="deep_work_widget_raised">#FF2B2420</color>
+    <color name="deep_work_widget_outline">#FF6B5950</color>
+    <color name="deep_work_widget_break">#FF67D58A</color>
+    <string name="deep_work_widget_name">Deep Work</string>
+    <string name="deep_work_widget_description">One press starts 30 minutes of Deep Work.</string>
+    <string name="deep_work_widget_start">Start Deep Work</string>
+    <string name="deep_work_widget_minutes">30 min</string>
+    <string name="deep_work_widget_length">Length</string>
+    <string name="deep_work_widget_skip">Skip break</string>
+</resources>

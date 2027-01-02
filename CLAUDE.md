@@ -204,6 +204,20 @@ counts from the next one (`armedAtMillis`). Today can be planned too while it ha
 This is the only place to plan a day: the time blocks in Benjamin Franklin Mode can no longer be created. `moveTimeBlocksIn` carries
 existing ones over once; the commitment history still shows old ones, and `PlannedBlockFocusCoordinator` only ends one already running.
 
+**Deep Work start, break and widget**
+
+| File | Role | Key classes/functions |
+|---|---|---|
+| `PlannedDeepWork.kt` | Pure: which half hours of a plan are Deep Work (the name contains "deep work") and when a block starts. Consecutive ones are one block | `PlannedDeepWork` |
+| `DeepWorkActionReceiver.kt` | Alarms and buttons outside the app, and the "Start Deep Work now?" alarm (request code 7303) | `DeepWorkActionReceiver`, `DeepWorkStartPrompt` |
+| `DeepWorkBreak.kt` | The 5-minute break after a goal is reached, its alarm (7302) and its screen | `DeepWorkBreaks`, `DeepWorkBreakScreen` |
+| `DeepWorkNotifications.kt` | One chiming question (4301) and one silent timer (4302) | `DeepWorkNotifications` |
+| `DeepWorkWidget.kt` | Home screen widget. Call `refresh()` after anything that changes a session or break | `DeepWorkWidget` |
+
+Planned Deep Work never starts by itself, it only asks. Started from that question it runs to the planned end; from the widget or a
+break it runs 30 minutes. "End Session" gives no break. The chime follows the phone's ringer and Do Not Disturb. Its sound is named in
+a notification channel, so `res/raw/keep.xml` keeps it, and changing it later needs a new channel id.
+
 **To-dos** (an optional requirement on Complete to Unlock rules)
 
 | File | Role | Key classes/functions |
@@ -262,7 +276,7 @@ enum class RuleType { EarnRewardTime, CompleteToUnlock, ScheduledBlock }
 |---|---|
 | `earnit_rule` | All rules (custom URL-encoded serialization) |
 | `earnit_reward_ledger` | Per-rule earn/consume balances |
-| `deep_work` | Deep Work session state |
+| `deep_work` | Deep Work session state, and the break after it (`break_ends_elapsed`, `break_asked`) |
 | `benjamin_franklin_mode` | Daily commitment records keyed by `LocalDate` |
 | `earnit_rule_pauses` | Active rule pauses with expiry |
 | `earnit_debug_entitlement` | Simulated entitlement state (debug/internal only) |
